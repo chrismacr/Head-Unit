@@ -1074,10 +1074,12 @@ import android.app.AlertDialog
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.Rect
 import android.location.Location
@@ -1145,6 +1147,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_SHOW_MAP = "launcher_show_map"
         private const val DRAWER_SENTINEL = "__APP_DRAWER__"
         private const val LAUNCHER_SETTINGS_SENTINEL = "__LAUNCHER_SETTINGS__"
+        private const val BT_MUSIC_SENTINEL = "__BT_MUSIC__"
         private const val COMAPS_PRIMARY_PKG = "${cfg.comapsPackage}"
         private const val USE_MPH = ${cfg.speedUnit === 'MPH' ? 'true' : 'false'}
         private const val DEFAULT_SHOW_MAP = ${cfg.leftCardMode === 'comaps-map' ? 'true' : 'false'}
@@ -1156,7 +1159,7 @@ ${kotlinDockDefaults}
     )
 
     private val defaultQuickShortcuts = listOf(
-        "com.hcn.bluetooth",
+        BT_MUSIC_SENTINEL,
         "com.zjinnova.zlink",
         "${cfg.radioPackage}",
         LAUNCHER_SETTINGS_SENTINEL
@@ -1322,10 +1325,10 @@ ${kotlinDockDefaults}
             container.setOnClickListener {
                 val current = prefs.getString("\$KEY_SHORTCUT_PREFIX\$idx", defaultQuickShortcuts[idx])
                     ?: defaultQuickShortcuts[idx]
-                if (current == LAUNCHER_SETTINGS_SENTINEL) {
-                    showLauncherSettingsDialog()
-                } else {
-                    launchPackage(current)
+                when (current) {
+                    LAUNCHER_SETTINGS_SENTINEL -> showLauncherSettingsDialog()
+                    BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
+                    else -> launchPackage(current)
                 }
             }
             container.setOnLongClickListener {
@@ -1411,6 +1414,27 @@ ${kotlinDockDefaults}
             labelView.text = "Settings"
             return
         }
+        if (pkg == BT_MUSIC_SENTINEL) {
+            val btMusic = findBtMusicActivity()
+            if (btMusic != null) {
+                iconView.setImageDrawable(btMusic.loadIcon(packageManager))
+                labelView.text = btMusic.loadLabel(packageManager)
+            } else {
+                iconView.setImageResource(R.drawable.ic_dock_music)
+                labelView.text = "BT Music"
+            }
+            return
+        }
+        if (pkg.contains('/')) {
+            val parts = pkg.split('/', limit = 2)
+            try {
+                val actInfo = packageManager.getActivityInfo(ComponentName(parts[0], parts[1]), 0)
+                iconView.setImageDrawable(actInfo.loadIcon(packageManager))
+                labelView.text = actInfo.loadLabel(packageManager)
+                return
+            } catch (_: Exception) {
+            }
+        }
         try {
             val info = packageManager.getApplicationInfo(pkg, 0)
             iconView.setImageDrawable(packageManager.getApplicationIcon(info))
@@ -1438,7 +1462,10 @@ ${kotlinDockDefaults}
                         appDrawerOverlay.visibility =
                             if (appDrawerOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                     }
-                    currentPkg == "app.comaps.google" || currentPkg == "app.comaps.fdroid" -> {
+                    currentPkg == LAUNCHER_SETTINGS_SENTINEL -> showLauncherSettingsDialog()
+                    currentPkg == BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
+                    currentPkg == "app.comaps.google" || currentPkg == "app.comaps.fdroid" ||
+                        currentPkg.startsWith("app.comaps.google/") || currentPkg.startsWith("app.comaps.fdroid/") -> {
                         launchCoMaps(freeformCardBounds = false)
                     }
                     else -> launchPackage(currentPkg)
@@ -1469,6 +1496,16 @@ ${kotlinDockDefaults}
             btn.setImageResource(fallback.fallbackIconRes)
             return
         }
+        if (pkg.contains('/')) {
+            val parts = pkg.split('/', limit = 2)
+            try {
+                val actInfo = packageManager.getActivityInfo(ComponentName(parts[0], parts[1]), 0)
+                btn.setImageDrawable(actInfo.loadIcon(packageManager))
+                btn.imageTintList = null
+                return
+            } catch (_: Exception) {
+            }
+        }
         try {
             btn.setImageDrawable(packageManager.getApplicationIcon(pkg))
             btn.imageTintList = null
@@ -1488,32 +1525,103 @@ ${kotlinDockDefaults}
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
 
         val labels = mutableListOf<String>()
-        val packages = mutableListOf<String>()
+        val targets = mutableListOf<String>()
         if (includeDrawer) {
             labels.add("All Apps Drawer (Built-In)")
-            packages.add(DRAWER_SENTINEL)
+            targets.add(DRAWER_SENTINEL)
         }
         for (app in installed) {
             labels.add(app.loadLabel(packageManager).toString())
-            packages.add(app.activityInfo.packageName)
+            // Store exact package/activity so multi-activity apps like BT Music vs Bluetooth open the exact screen
+            targets.add("\${app.activityInfo.packageName}/\${app.activityInfo.name}")
         }
 
         AlertDialog.Builder(this)
             .setTitle(title)
             .setItems(labels.toTypedArray()) { _, which ->
-                val chosenPkg = packages[which]
+                val chosenTarget = targets[which]
                 getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
-                    .putString(prefKey, chosenPkg)
+                    .putString(prefKey, chosenTarget)
                     .apply()
-                onSelected(chosenPkg)
+                onSelected(chosenTarget)
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun launchPackage(pkg: String) {
-        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
+    private fun findBtMusicActivity(): ResolveInfo? {
+        val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+        val activities = packageManager.queryIntentActivities(mainIntent, 0)
+
+        // 1. Match launcher icon label (e.g. "BT Music", "Bluetooth Music", "A2DP")
+        activities.firstOrNull { info ->
+            val label = info.loadLabel(packageManager).toString().lowercase()
+            label.contains("bt music") ||
+                label.contains("btmusic") ||
+                label.contains("bluetooth music") ||
+                label.contains("bt audio") ||
+                label == "a2dp" ||
+                label.contains("a2dp")
+        }?.let { return it }
+
+        // 2. Match a dedicated music/a2dp activity inside any Bluetooth head-unit package
+        activities.firstOrNull { info ->
+            val pkg = info.activityInfo.packageName.lowercase()
+            val cls = info.activityInfo.name.lowercase()
+            (pkg.contains("bluetooth") || pkg.contains(".bt")) &&
+                (cls.contains("music") || cls.contains("a2dp") || cls.contains("avrcp") || cls.contains("player"))
+        }?.let { return it }
+
+        // 3. Match known standalone BT Music packages on UIS8581A / HCN / FYT head units
+        val btMusicPkgs = setOf(
+            "com.hcn.btmusic",
+            "com.syu.btmusic",
+            "com.tw.btmusic",
+            "com.qf.btmusic",
+            "com.ts.btmusic"
+        )
+        return activities.firstOrNull { it.activityInfo.packageName in btMusicPkgs }
+    }
+
+    private fun launchBtMusicPlayer() {
+        val btMusic = findBtMusicActivity()
+        if (btMusic != null) {
+            launchComponent(btMusic.activityInfo.packageName, btMusic.activityInfo.name)
+            return
+        }
+        // Fallback: try starting A2DP playback via media key if no dedicated BT Music activity exists
+        MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+    }
+
+    private fun launchComponent(pkg: String, cls: String) {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            component = ComponentName(pkg, cls)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            launchPackage(pkg)
+        }
+    }
+
+    private fun launchPackage(target: String) {
+        if (target == BT_MUSIC_SENTINEL) {
+            launchBtMusicPlayer()
+            return
+        }
+        if (target == LAUNCHER_SETTINGS_SENTINEL) {
+            showLauncherSettingsDialog()
+            return
+        }
+        if (target.contains('/')) {
+            val parts = target.split('/', limit = 2)
+            launchComponent(parts[0], parts[1])
+            return
+        }
+        val intent = packageManager.getLaunchIntentForPackage(target) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             startActivity(intent)
@@ -1650,12 +1758,11 @@ ${kotlinDockDefaults}
         }
         // Tap the top-left source indicator to manually flip between NavRadio+ and Bluetooth Music
         findViewById<View>(R.id.btnMediaSourceSwitch).setOnClickListener {
-            val targetPkg = if (MediaMonitorService.currentState.isRadio) {
-                "com.hcn.bluetooth"
+            if (MediaMonitorService.currentState.isRadio) {
+                launchBtMusicPlayer()
             } else {
-                "${cfg.radioPackage}"
+                launchPackage("${cfg.radioPackage}")
             }
-            launchPackage(targetPkg)
         }
         // Long-press the shared Media Card to grant Notification Listener permission for BT & NavRadio+
         findViewById<View>(R.id.rightMusicCard).setOnLongClickListener {
@@ -1725,8 +1832,7 @@ ${kotlinDockDefaults}
                 label.text = info.loadLabel(packageManager)
                 holder.itemView.setOnClickListener {
                     appDrawerOverlay.visibility = View.GONE
-                    val launch = packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)
-                    if (launch != null) startActivity(launch)
+                    launchComponent(info.activityInfo.packageName, info.activityInfo.name)
                 }
             }
         }
