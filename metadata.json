@@ -1,0 +1,6 @@
+{
+  "name": "UIS8581A Radio APK Extractor & Wi-Fi ADB Wizard",
+  "description": "Interactive Wi-Fi ADB command generator, package path parser, factory PIN reference, and one-click APK extraction script builder for Unisoc UIS8581A Android head units.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
