@@ -586,12 +586,27 @@ export function generateAndroidLauncherProject(
     ])
   );
 
-  const githubWorkflowYml = `name: Build ZA001 1280x720 Car Launcher APK
+  const safeApkPrefix = cfg.appName.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  const githubWorkflowYml = `name: Build Versioned Launcher APK
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Custom version (e.g. 1.2.0 — leave blank for auto 1.0.<run_number>)'
+        required: false
+        default: ''
+      create_release:
+        description: 'Publish versioned GitHub Release with APK attached'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -599,6 +614,27 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve APK version
+        id: version
+        shell: bash
+        run: |
+          if [[ "\${{ github.ref }}" == refs/tags/v* ]]; then
+            RAW_VER="\${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "\${{ github.event.inputs.version_name }}" ]]; then
+            RAW_VER="\${{ github.event.inputs.version_name }}"
+            RAW_VER="\${RAW_VER#v}"
+          else
+            RAW_VER="1.0.\${{ github.run_number }}"
+          fi
+          VERSION_CODE="\${{ github.run_number }}"
+          if [[ -z "\$VERSION_CODE" || "\$VERSION_CODE" -lt 1 ]]; then
+            VERSION_CODE=1
+          fi
+          echo "version_name=\$RAW_VER" >> "\$GITHUB_OUTPUT"
+          echo "version_tag=v\$RAW_VER" >> "\$GITHUB_OUTPUT"
+          echo "version_code=\$VERSION_CODE" >> "\$GITHUB_OUTPUT"
+          echo "apk_filename=${safeApkPrefix}-v\${RAW_VER}.apk" >> "\$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -611,14 +647,42 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Installable APK
-        run: gradle assembleDebug
+      - name: Build Versioned Installable APK
+        run: >
+          gradle assembleDebug
+          -PversionCode=\${{ steps.version.outputs.version_code }}
+          -PversionName=\${{ steps.version.outputs.version_name }}
 
-      - name: Upload Installable APK Artifact
+      - name: Package Versioned APK & SHA-256 Checksum
+        shell: bash
+        run: |
+          mkdir -p dist-apk
+          APK_OUT="dist-apk/\${{ steps.version.outputs.apk_filename }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "\$APK_OUT"
+          (cd dist-apk && sha256sum "\${{ steps.version.outputs.apk_filename }}" > "\${{ steps.version.outputs.apk_filename }}.sha256")
+          ls -lh dist-apk/
+
+      - name: Upload Versioned APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${cfg.appName.replace(/[^a-zA-Z0-9_-]/g, '_')}_1280x720_APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${safeApkPrefix}-\${{ steps.version.outputs.version_tag }}
+          path: dist-apk/*
+
+      - name: Create Versioned GitHub Release
+        if: \${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push' || github.event.inputs.create_release == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: \${{ steps.version.outputs.version_tag }}
+          name: "${cfg.appName} \${{ steps.version.outputs.version_tag }}"
+          make_latest: true
+          body: |
+            Automated build for **${cfg.appName}** (\`1280x720\`, Unisoc UIS8581A / MCU ZA001).
+
+            - **Version:** \`\${{ steps.version.outputs.version_name }}\` (versionCode \`\${{ steps.version.outputs.version_code }}\`)
+            - **Install:** Download \`\${{ steps.version.outputs.apk_filename }}\` below and sideload onto your head unit via USB drive or \`adb install -r\`.
+          files: |
+            dist-apk/\${{ steps.version.outputs.apk_filename }}
+            dist-apk/\${{ steps.version.outputs.apk_filename }}.sha256
 `;
 
   const settingsGradle = `pluginManagement {
@@ -664,8 +728,12 @@ android {
         applicationId = "${cfg.packageId}"
         minSdk = 26
         targetSdk = 31
-        versionCode = 3
-        versionName = "1.2.0-za001-stock-layout"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
+            ?: System.getenv("VERSION_CODE")?.toIntOrNull()
+            ?: 1
+        versionName = (project.findProperty("versionName") as String?)
+            ?: System.getenv("VERSION_NAME")
+            ?: "1.0.0"
     }
 
     buildTypes {
@@ -720,6 +788,7 @@ ${queryPackages.map((p) => `        <package android:name="${p}" />`).join('\n')
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"
+        android:icon="@drawable/ic_dock_carlink"
         android:label="${cfg.appName}"
         android:supportsRtl="true"
         android:theme="@style/Theme.ZA001CarLauncher">
@@ -1695,6 +1764,11 @@ ${kotlinDockDefaults}
         carMarker?.position = pt
         mapView.invalidate()
     }
+
+    @Deprecated("Deprecated in Java")
+    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    override fun onProviderEnabled(provider: String) {}
+    override fun onProviderDisabled(provider: String) {}
 }
 `;
 
@@ -2442,19 +2516,19 @@ ${dockButtonsXml}
     },
   ];
 
-  const readmeMd = `# ${cfg.appName} (UIS8581A / MCU ZA001 · 1280×720 Stock-Style Layout)
+  const readmeMd = `# ${cfg.appName} (2008 Ford Fusion · UIS8581A / MCU ZA001 · 1280×720)
 
 Custom automotive Android Home Launcher built to match your **1280×720 stock cobalt-violet 3-column glass layout** while adding:
-- **Live CoMaps PiP & OpenStreetMap GPS** inside the left hero card (tap left card for CoMaps split-window, long-press for full screen)
-- **Bluetooth Album Art Auto-Lookup & Caching** inside the right-hand Music card (long-press the Music card to grant Notification Listener access)
-- **Bindable NavRadio+ Widget** inside the middle BT Connected card (long-press the middle card to pick NavRadio+)
+- **2008 Ford Fusion Speedometer & CoMaps PiP** inside the left hero card (tap for CoMaps split-window, long-press for full screen)
+- **Shared Dynamic Bluetooth Music + NavRadio+ Card** on the right that automatically switches based on whichever audio source is playing
+- **BT Connected Card** in the middle that launches your head unit's Bluetooth connection app
+- **Built-in Launcher Settings** from the Settings quick shortcut (toggle km/h vs mph, switch left card mode, grant Media/NavRadio+ access, reset dock)
 - **7 Customizable Bottom Icon Dock Buttons** (tap to launch, **long-press any icon on the head unit to assign any installed app**)
-- **Customizable Quick App Shortcuts Row** right above the dock (tap \`+\` or long-press any shortcut)
 
-## Build the Installable \`.apk\` WITHOUT a PC (Free via GitHub Actions)
-1. Unzip this folder and upload the files to a new repository on [github.com](https://github.com).
-2. Open the **Actions** tab → click **Build ZA001 1280x720 Car Launcher APK**.
-3. Wait ~2 minutes, then download \`app-debug.apk\` and install it on your head unit!
+## Build a Versioned Installable \`.apk\` on GitHub (No PC Required)
+1. Unzip this folder and push/upload the files to a repository on [github.com](https://github.com).
+2. GitHub Actions automatically runs **Build Versioned Launcher APK**, compiles \`${safeApkPrefix}-v1.0.<run>.apk\`, and publishes it under **Releases** (and as a workflow Artifact).
+3. To publish a specific version number, either push a tag (e.g. \`git tag v1.2.0 && git push origin v1.2.0\`) or click **Actions → Build Versioned Launcher APK → Run workflow** and enter a custom \`version_name\`.
 `;
 
   return [

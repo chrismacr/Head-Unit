@@ -1,0 +1,125 @@
+name: Build Versioned Launcher APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Custom version (e.g. 1.2.0 — leave blank for auto 1.0.<run_number>)'
+        required: false
+        default: ''
+      speed_unit:
+        description: 'Default speedometer unit'
+        type: choice
+        options:
+          - KMH
+          - MPH
+        default: KMH
+      left_card_mode:
+        description: 'Default left hero card view'
+        type: choice
+        options:
+          - speedometer-road
+          - comaps-map
+        default: speedometer-road
+      create_release:
+        description: 'Publish versioned GitHub Release with APK attached'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve APK version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RAW_VER="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${{ github.event.inputs.version_name }}" ]]; then
+            RAW_VER="${{ github.event.inputs.version_name }}"
+            RAW_VER="${RAW_VER#v}"
+          else
+            RAW_VER="1.0.${{ github.run_number }}"
+          fi
+
+          VERSION_CODE="${{ github.run_number }}"
+          if [[ -z "$VERSION_CODE" || "$VERSION_CODE" -lt 1 ]]; then
+            VERSION_CODE=1
+          fi
+
+          echo "version_name=$RAW_VER" >> "$GITHUB_OUTPUT"
+          echo "version_tag=v$RAW_VER" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "apk_filename=ZA001_2008_Ford_Fusion_Launcher-v${RAW_VER}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Export Android Launcher project
+        env:
+          ANDROID_OUT_DIR: android-launcher
+          LAUNCHER_SPEED_UNIT: ${{ github.event.inputs.speed_unit || 'KMH' }}
+          LAUNCHER_LEFT_CARD_MODE: ${{ github.event.inputs.left_card_mode || 'speedometer-road' }}
+        run: npx --yes tsx scripts/export-android-project.ts
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Versioned Installable APK
+        working-directory: android-launcher
+        run: >
+          gradle assembleDebug
+          -PversionCode=${{ steps.version.outputs.version_code }}
+          -PversionName=${{ steps.version.outputs.version_name }}
+
+      - name: Package Versioned APK & SHA-256 Checksum
+        shell: bash
+        run: |
+          mkdir -p dist-apk
+          APK_OUT="dist-apk/${{ steps.version.outputs.apk_filename }}"
+          cp android-launcher/app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
+          (cd dist-apk && sha256sum "${{ steps.version.outputs.apk_filename }}" > "${{ steps.version.outputs.apk_filename }}.sha256")
+          ls -lh dist-apk/
+
+      - name: Upload Versioned APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZA001-Fusion-Launcher-${{ steps.version.outputs.version_tag }}
+          path: dist-apk/*
+
+      - name: Create Versioned GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push' || github.event.inputs.create_release == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.version_tag }}
+          name: "2008 Ford Fusion Car Launcher ${{ steps.version.outputs.version_tag }}"
+          make_latest: true
+          body: |
+            Automated build for the **2008 Ford Fusion ZA001 Car Launcher** (`1280x720`, Unisoc UIS8581A).
+
+            - **Version:** `${{ steps.version.outputs.version_name }}` (Android `versionCode` `${{ steps.version.outputs.version_code }}`)
+            - **APK File:** `${{ steps.version.outputs.apk_filename }}`
+            - **Install on Head Unit:** Download the `.apk` below onto a USB drive (or run `adb install -r ${{ steps.version.outputs.apk_filename }}`) and install over any previous version without losing your saved dock icons or settings.
+          files: |
+            dist-apk/${{ steps.version.outputs.apk_filename }}
+            dist-apk/${{ steps.version.outputs.apk_filename }}.sha256
