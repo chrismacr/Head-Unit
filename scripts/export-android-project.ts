@@ -78,6 +78,22 @@ if (!fs.existsSync(fusionArtworkSrc)) {
 fs.mkdirSync(path.dirname(fusionArtworkDst), { recursive: true });
 fs.copyFileSync(fusionArtworkSrc, fusionArtworkDst);
 
+const launcherIconSrc = path.resolve(process.cwd(), 'src/assets/images/ic_launcher.png');
+const launcherIconDst = path.join(outDir, 'app/src/main/res/mipmap-xxxhdpi/ic_launcher.png');
+if (!fs.existsSync(launcherIconSrc)) {
+  throw new Error(`Missing launcher PNG icon at ${launcherIconSrc}`);
+}
+fs.mkdirSync(path.dirname(launcherIconDst), { recursive: true });
+fs.copyFileSync(launcherIconSrc, launcherIconDst);
+
+const keystoreSrc = path.resolve(process.cwd(), 'android-signing/za001-launcher.p12');
+const keystoreDst = path.join(outDir, 'app/za001-launcher.p12');
+if (fs.existsSync(keystoreSrc)) {
+  fs.mkdirSync(path.dirname(keystoreDst), { recursive: true });
+  fs.copyFileSync(keystoreSrc, keystoreDst);
+}
+
 console.log(
-  `Exported ${files.length + 1} Android launcher files to ${outDir} (${config.speedUnit}, ${config.leftCardMode})`
+  `Exported ${files.length + 3} Android launcher files to ${outDir} (${config.speedUnit}, ${config.leftCardMode})`
 );
+

@@ -43,6 +43,7 @@ import {
 } from '../utils/androidLauncherGenerator';
 import { buildZipBlob, ZipFileEntry } from '../utils/zipBuilder';
 import fusion2008RoadImg from '../assets/images/ford_fusion_2008_highway_1797364889512.jpg';
+import icLauncherPng from '../assets/images/ic_launcher.png';
 
 function rgbToHexStr(r: number, g: number, b: number): string {
   const c = (n: number) =>
@@ -314,6 +315,30 @@ export default function LauncherStudio({
       }
     } catch {
       // Fall back to gradient drawable if image fetch fails
+    }
+    try {
+      const iconResp = await fetch(icLauncherPng);
+      if (iconResp.ok) {
+        const buffer = await iconResp.arrayBuffer();
+        entries.push({
+          path: 'app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
+          content: new Uint8Array(buffer),
+        });
+      }
+    } catch {
+      // Skip if icon fetch fails
+    }
+    try {
+      const ksResp = await fetch('/assets/za001-launcher.p12');
+      if (ksResp.ok) {
+        const buffer = await ksResp.arrayBuffer();
+        entries.push({
+          path: 'app/za001-launcher.p12',
+          content: new Uint8Array(buffer),
+        });
+      }
+    } catch {
+      // Skip if keystore fetch fails
     }
     const zipBlob = buildZipBlob(entries);
     const url = URL.createObjectURL(zipBlob);

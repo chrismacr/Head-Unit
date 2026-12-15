@@ -52,10 +52,11 @@ jobs:
             RAW_VER="1.0.${{ github.run_number }}"
           fi
 
-          VERSION_CODE="${{ github.run_number }}"
-          if [[ -z "$VERSION_CODE" || "$VERSION_CODE" -lt 1 ]]; then
-            VERSION_CODE=1
+          RUN_NUM="${{ github.run_number }}"
+          if [[ -z "$RUN_NUM" || "$RUN_NUM" -lt 1 ]]; then
+            RUN_NUM=1
           fi
+          VERSION_CODE=$((100 + RUN_NUM))
 
           echo "version_name=$RAW_VER" >> "$GITHUB_OUTPUT"
           echo "version_tag=v$RAW_VER" >> "$GITHUB_OUTPUT"
@@ -85,10 +86,10 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Versioned Installable APK
+      - name: Build Signed Versioned Installable APK
         working-directory: android-launcher
         run: >
-          gradle assembleDebug
+          gradle assembleRelease
           -PversionCode=${{ steps.version.outputs.version_code }}
           -PversionName=${{ steps.version.outputs.version_name }}
 
@@ -97,7 +98,7 @@ jobs:
         run: |
           mkdir -p dist-apk
           APK_OUT="dist-apk/${{ steps.version.outputs.apk_filename }}"
-          cp android-launcher/app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
+          cp android-launcher/app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           (cd dist-apk && sha256sum "${{ steps.version.outputs.apk_filename }}" > "${{ steps.version.outputs.apk_filename }}.sha256")
           ls -lh dist-apk/
 

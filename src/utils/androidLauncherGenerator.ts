@@ -627,10 +627,11 @@ jobs:
           else
             RAW_VER="1.0.\${{ github.run_number }}"
           fi
-          VERSION_CODE="\${{ github.run_number }}"
-          if [[ -z "\$VERSION_CODE" || "\$VERSION_CODE" -lt 1 ]]; then
-            VERSION_CODE=1
+          RUN_NUM="\${{ github.run_number }}"
+          if [[ -z "\$RUN_NUM" || "\$RUN_NUM" -lt 1 ]]; then
+            RUN_NUM=1
           fi
+          VERSION_CODE=\$((100 + RUN_NUM))
           echo "version_name=\$RAW_VER" >> "\$GITHUB_OUTPUT"
           echo "version_tag=v\$RAW_VER" >> "\$GITHUB_OUTPUT"
           echo "version_code=\$VERSION_CODE" >> "\$GITHUB_OUTPUT"
@@ -647,9 +648,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Versioned Installable APK
+      - name: Build Signed Versioned Installable APK
         run: >
-          gradle assembleDebug
+          gradle assembleRelease
           -PversionCode=\${{ steps.version.outputs.version_code }}
           -PversionName=\${{ steps.version.outputs.version_name }}
 
@@ -658,7 +659,7 @@ jobs:
         run: |
           mkdir -p dist-apk
           APK_OUT="dist-apk/\${{ steps.version.outputs.apk_filename }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "\$APK_OUT"
+          cp app/build/outputs/apk/release/app-release.apk "\$APK_OUT"
           (cd dist-apk && sha256sum "\${{ steps.version.outputs.apk_filename }}" > "\${{ steps.version.outputs.apk_filename }}.sha256")
           ls -lh dist-apk/
 
@@ -726,19 +727,44 @@ android {
 
     defaultConfig {
         applicationId = "${cfg.packageId}"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 31
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
             ?: System.getenv("VERSION_CODE")?.toIntOrNull()
-            ?: 1
+            ?: 100
         versionName = (project.findProperty("versionName") as String?)
             ?: System.getenv("VERSION_NAME")
             ?: "1.0.0"
     }
 
+    val launcherKeystore = file("za001-launcher.p12")
+    if (launcherKeystore.exists()) {
+        signingConfigs {
+            create("launcher") {
+                storeFile = launcherKeystore
+                storeType = "PKCS12"
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "za001fusion"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "za001launcher"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "za001fusion"
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
     buildTypes {
-        release {
+        getByName("debug") {
+            if (launcherKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("launcher")
+            }
+        }
+        getByName("release") {
             isMinifyEnabled = false
+            signingConfig = if (launcherKeystore.exists()) {
+                signingConfigs.getByName("launcher")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
@@ -788,7 +814,7 @@ ${queryPackages.map((p) => `        <package android:name="${p}" />`).join('\n')
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"
-        android:icon="@drawable/ic_dock_carlink"
+        android:icon="@mipmap/ic_launcher"
         android:label="${cfg.appName}"
         android:supportsRtl="true"
         android:theme="@style/Theme.ZA001CarLauncher">
