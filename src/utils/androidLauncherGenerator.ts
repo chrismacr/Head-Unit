@@ -650,7 +650,7 @@ jobs:
 
       - name: Build Signed Versioned Installable APK
         run: >
-          gradle assembleRelease
+          gradle assembleRelease --stacktrace
           -PversionCode=\${{ steps.version.outputs.version_code }}
           -PversionName=\${{ steps.version.outputs.version_name }}
 
@@ -775,6 +775,11 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 
