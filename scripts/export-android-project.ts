@@ -4,6 +4,7 @@ import {
   DEFAULT_DOCK_SLOTS,
   DEFAULT_STOCK_PALETTE,
   generateAndroidLauncherProject,
+  type CarGraphic,
   type CoMapsPackage,
   type LauncherProjectConfig,
   type LeftCardMode,
@@ -19,6 +20,8 @@ const leftCardMode: LeftCardMode =
   process.env.LAUNCHER_LEFT_CARD_MODE === 'comaps-map'
     ? 'comaps-map'
     : 'speedometer-road';
+const carGraphic: CarGraphic =
+  process.env.LAUNCHER_CAR_GRAPHIC === 'fusion' ? 'fusion' : 'generic';
 const comapsPackage: CoMapsPackage =
   process.env.LAUNCHER_COMAPS_PKG === 'app.comaps.fdroid'
     ? 'app.comaps.fdroid'
@@ -37,6 +40,7 @@ const config: LauncherProjectConfig = {
   themeId: 'stock-photo-indigo',
   palette: DEFAULT_STOCK_PALETTE,
   leftCardMode,
+  carGraphic,
   middleCardMode: 'bt-status',
   speedUnit,
   comapsPackage,
@@ -63,20 +67,38 @@ for (const entry of files) {
   }
 }
 
-const fusionArtworkSrc = path.resolve(
-  process.cwd(),
-  'src/assets/images/ford_fusion_2008_highway_1797364889512.jpg'
-);
-const fusionArtworkDst = path.join(
-  outDir,
-  'app/src/main/res/drawable-nodpi/bg_fusion_2008_road.jpg'
-);
+const carArtworks = [
+  {
+    src: path.resolve(
+      process.cwd(),
+      'src/assets/images/generic_car_highway_1797456057889.jpg'
+    ),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/bg_car_generic_road.jpg'
+    ),
+    label: 'generic car artwork',
+  },
+  {
+    src: path.resolve(
+      process.cwd(),
+      'src/assets/images/ford_fusion_2008_highway_1797364889512.jpg'
+    ),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/bg_car_fusion_road.jpg'
+    ),
+    label: 'Fusion car artwork',
+  },
+];
 
-if (!fs.existsSync(fusionArtworkSrc)) {
-  throw new Error(`Missing 2008 Ford Fusion artwork at ${fusionArtworkSrc}`);
+for (const art of carArtworks) {
+  if (!fs.existsSync(art.src)) {
+    throw new Error(`Missing ${art.label} at ${art.src}`);
+  }
+  fs.mkdirSync(path.dirname(art.dst), { recursive: true });
+  fs.copyFileSync(art.src, art.dst);
 }
-fs.mkdirSync(path.dirname(fusionArtworkDst), { recursive: true });
-fs.copyFileSync(fusionArtworkSrc, fusionArtworkDst);
 
 const launcherIconSrc = path.resolve(process.cwd(), 'src/assets/images/ic_launcher.png');
 const launcherIconDst = path.join(outDir, 'app/src/main/res/mipmap-xxxhdpi/ic_launcher.png');
@@ -94,6 +116,6 @@ if (fs.existsSync(keystoreSrc)) {
 }
 
 console.log(
-  `Exported ${files.length + 3} Android launcher files to ${outDir} (${config.speedUnit}, ${config.leftCardMode})`
+  `Exported ${files.length + 4} Android launcher files to ${outDir} (${config.speedUnit}, ${config.leftCardMode}, ${config.carGraphic})`
 );
 

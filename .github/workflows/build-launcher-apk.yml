@@ -24,6 +24,13 @@ on:
           - speedometer-road
           - comaps-map
         default: speedometer-road
+      car_graphic:
+        description: 'Default car graphic on speedometer card'
+        type: choice
+        options:
+          - generic
+          - fusion
+        default: generic
       create_release:
         description: 'Publish versioned GitHub Release with APK attached'
         type: boolean
@@ -61,7 +68,7 @@ jobs:
           echo "version_name=$RAW_VER" >> "$GITHUB_OUTPUT"
           echo "version_tag=v$RAW_VER" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "apk_filename=ZA001_2008_Ford_Fusion_Launcher-v${RAW_VER}.apk" >> "$GITHUB_OUTPUT"
+          echo "apk_filename=ZA001_Car_Launcher-v${RAW_VER}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -73,6 +80,7 @@ jobs:
           ANDROID_OUT_DIR: android-launcher
           LAUNCHER_SPEED_UNIT: ${{ github.event.inputs.speed_unit || 'KMH' }}
           LAUNCHER_LEFT_CARD_MODE: ${{ github.event.inputs.left_card_mode || 'speedometer-road' }}
+          LAUNCHER_CAR_GRAPHIC: ${{ github.event.inputs.car_graphic || 'generic' }}
         run: npx --yes tsx scripts/export-android-project.ts
 
       - name: Set up JDK 17
@@ -107,7 +115,7 @@ jobs:
       - name: Upload Versioned APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZA001-Fusion-Launcher-${{ steps.version.outputs.version_tag }}
+          name: ZA001-Car-Launcher-${{ steps.version.outputs.version_tag }}
           path: dist-apk/*
 
       - name: Create Versioned GitHub Release
@@ -115,10 +123,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.version_tag }}
-          name: "2008 Ford Fusion Car Launcher ${{ steps.version.outputs.version_tag }}"
+          name: "ZA001 Car Launcher ${{ steps.version.outputs.version_tag }}"
           make_latest: true
           body: |
-            Automated build for the **2008 Ford Fusion ZA001 Car Launcher** (`1280x720`, Unisoc UIS8581A).
+            Automated build for the **ZA001 Car Launcher** (`1280x720`, Unisoc UIS8581A).
 
             - **Version:** `${{ steps.version.outputs.version_name }}` (Android `versionCode` `${{ steps.version.outputs.version_code }}`)
             - **APK File:** `${{ steps.version.outputs.apk_filename }}`

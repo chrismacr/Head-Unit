@@ -16,6 +16,7 @@ export type RadioPackage =
   | 'com.navimods.radio.basic'
   | 'com.hcn.autoradio';
 export type LeftCardMode = 'speedometer-road' | 'comaps-map';
+export type CarGraphic = 'generic' | 'fusion';
 export type MiddleCardMode = 'bt-status' | 'navradio-widget';
 
 export interface LauncherPalette {
@@ -42,15 +43,179 @@ export interface LauncherThemePreset {
 
 export type DockIconKey =
   | 'navigation'
+  | 'map'
   | 'bluetooth'
   | 'apps'
   | 'settings'
   | 'radio'
   | 'music'
+  | 'headphones'
   | 'video'
   | 'phone'
   | 'carlink'
-  | 'equalizer';
+  | 'equalizer'
+  | 'home'
+  | 'speed'
+  | 'build'
+  | 'camera'
+  | 'mic'
+  | 'messages'
+  | 'weather'
+  | 'compass'
+  | 'fuel'
+  | 'volume'
+  | 'star'
+  | 'tune';
+
+export interface MaterialDockIconDef {
+  key: DockIconKey;
+  label: string;
+  pathData: string;
+}
+
+export const MATERIAL_DOCK_ICONS: MaterialDockIconDef[] = [
+  {
+    key: 'navigation',
+    label: 'Navigation',
+    pathData: 'M12,2L4.5,20.29l0.71,0.71L12,18l6.79,3l0.71,-0.71z',
+  },
+  {
+    key: 'map',
+    label: 'Map',
+    pathData:
+      'M20.5,3l-0.16,0.03L15,5.1L9,3L3.36,4.9c-0.21,0.07 -0.36,0.25 -0.36,0.48V20.5c0,0.28 0.22,0.5 0.5,0.5l0.16,-0.03L9,18.9l6,2.1l5.64,-1.9c0.21,-0.07 0.36,-0.25 0.36,-0.48V3.5c0,-0.28 -0.22,-0.5 -0.5,-0.5zM15,19l-6,-2.11V5l6,2.11V19z',
+  },
+  {
+    key: 'bluetooth',
+    label: 'Bluetooth',
+    pathData:
+      'M17.71,7.71L12,2h-1v7.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l5.71,-5.71L13.41,12L17.71,7.71zM13,5.83l1.88,1.88L13,9.59V5.83zM14.88,16.29L13,18.17v-3.76L14.88,16.29z',
+  },
+  {
+    key: 'apps',
+    label: 'Apps Grid',
+    pathData:
+      'M4,8h4V4H4v4zM10,20h4v-4h-4v4zM4,20h4v-4H4v4zM4,14h4v-4H4v4zM10,14h4v-4h-4v4zM16,4v4h4V4h-4zM10,8h4V4h-4v4zM16,14h4v-4h-4v4zM16,20h4v-4h-4v4z',
+  },
+  {
+    key: 'settings',
+    label: 'Settings',
+    pathData:
+      'M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z',
+  },
+  {
+    key: 'radio',
+    label: 'Radio',
+    pathData:
+      'M3.24,6.15C2.51,6.43 2,7.17 2,8v12c0,1.1 0.89,2 2,2h16c1.11,0 2,-0.9 2,-2V8c0,-1.11 -0.89,-2 -2,-2H8.3l8.26,-3.34L15.88,1L3.24,6.15zM7,20c-1.66,0 -3,-1.34 -3,-3s1.34,-3 3,-3s3,1.34 3,3S8.66,20 7,20zM20,12h-2v-2h-2v2H4V8h16V12z',
+  },
+  {
+    key: 'music',
+    label: 'Music',
+    pathData:
+      'M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55c-2.21,0 -4,1.79 -4,4s1.79,4 4,4s4,-1.79 4,-4V7h4V3H12z',
+  },
+  {
+    key: 'headphones',
+    label: 'Headphones',
+    pathData:
+      'M12,3c-4.97,0 -9,4.03 -9,9v7c0,1.1 0.9,2 2,2h4v-8H5v-1c0,-3.87 3.13,-7 7,-7s7,3.13 7,7v1h-4v8h4c1.1,0 2,-0.9 2,-2v-7c0,-4.97 -4.03,-9 -9,-9z',
+  },
+  {
+    key: 'video',
+    label: 'Video',
+    pathData:
+      'M18,4l2,4h-3l-2,-4h-2l2,4h-3l-2,-4H8l2,4H7L5,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4h-4z',
+  },
+  {
+    key: 'phone',
+    label: 'Phone',
+    pathData:
+      'M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24c1.12,0.37 2.33,0.57 3.57,0.57c0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1c-9.39,0 -17,-7.61 -17,-17c0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1c0,1.25 0.2,2.45 0.57,3.57c0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z',
+  },
+  {
+    key: 'carlink',
+    label: 'Car / ZLINK',
+    pathData:
+      'M18.92,6.01C18.72,5.42 18.16,5 17.5,5h-11C5.84,5 5.29,5.42 5.08,6.01L3,12v8c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h12v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-8l-2.08,-5.99zM6.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5S5.67,13 6.5,13s1.5,0.67 1.5,1.5S7.33,16 6.5,16zM17.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5s1.5,0.67 1.5,1.5S18.33,16 17.5,16zM5,11l1.5,-4.5h11L19,11H5z',
+  },
+  {
+    key: 'equalizer',
+    label: 'Equalizer',
+    pathData: 'M10,20h4V4h-4v16zM4,20h4v-8H4v8zM16,9v11h4V9h-4z',
+  },
+  {
+    key: 'home',
+    label: 'Home',
+    pathData: 'M10,20v-6h4v6h5v-8h3L12,3L2,12h3v8z',
+  },
+  {
+    key: 'speed',
+    label: 'Speed / OBD',
+    pathData:
+      'M20.38,8.57l-1.23,1.85a8,8 0 0,1 -0.22,7.58H5.07A8,8 0 0,1 15.58,6.85l1.85,-1.23A10,10 0 0,0 3.35,19a2,2 0 0,0 1.72,1h13.85a2,2 0 0,0 1.74,-1a10,10 0 0,0 -0.27,-10.44zM10.59,15.41a2,2 0 0,0 2.83,0l5.66,-8.49l-8.49,5.66a2,2 0 0,0 0,2.83z',
+  },
+  {
+    key: 'build',
+    label: 'Diagnostics',
+    pathData:
+      'M22.7,19l-9.1,-9.1c0.9,-2.3 0.4,-5 -1.5,-6.9c-2,-2 -5,-2.4 -7.4,-1.3L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1c1.9,1.9 4.6,2.4 6.9,1.5l9.1,9.1c0.4,0.4 1,0.4 1.4,0l2.3,-2.3c0.5,-0.4 0.5,-1.1 0.1,-1.4z',
+  },
+  {
+    key: 'camera',
+    label: 'Dash Cam',
+    pathData:
+      'M17,10.5V7c0,-0.55 -0.45,-1 -1,-1H4c-0.55,0 -1,0.45 -1,1v10c0,0.55 0.45,1 1,1h12c0.55,0 1,-0.45 1,-1v-3.5l4,4v-11l-4,4z',
+  },
+  {
+    key: 'mic',
+    label: 'Voice',
+    pathData:
+      'M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.49 6,-3.31 6,-6.72h-1.7z',
+  },
+  {
+    key: 'messages',
+    label: 'Messages',
+    pathData:
+      'M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,9h12v2H6V9zm8,5H6v-2h8v2zm4,-6H6V6h12v2z',
+  },
+  {
+    key: 'weather',
+    label: 'Weather',
+    pathData:
+      'M6.76,4.84l-1.8,-1.79l-1.41,1.41l1.79,1.79l1.42,-1.41zM4,10.5H1v2h3v-2zM13,0.55h-2V3.5h2V0.55zM20.45,4.46l-1.41,-1.41l-1.79,1.79l1.41,1.41l1.79,-1.79zM17.24,18.16l1.79,1.8l1.41,-1.41l-1.8,-1.79l-1.4,1.4zM20,10.5v2h3v-2h-3zM12,5.5c-3.31,0 -6,2.69 -6,6s2.69,6 6,6s6,-2.69 6,-6s-2.69,-6 -6,-6zM11,22.45h2V19.5h-2v2.95zM3.55,18.54l1.41,1.41l1.79,-1.8l-1.41,-1.41l-1.79,1.8z',
+  },
+  {
+    key: 'compass',
+    label: 'Explore',
+    pathData:
+      'M12,10.9c-0.61,0 -1.1,0.49 -1.1,1.1s0.49,1.1 1.1,1.1s1.1,-0.49 1.1,-1.1s-0.49,-1.1 -1.1,-1.1zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2zM14.19,14.19L6,18l3.81,-8.19L18,6l-3.81,8.19z',
+  },
+  {
+    key: 'fuel',
+    label: 'Fuel',
+    pathData:
+      'M19.77,7.23l0.01,-0.01l-3.72,-3.72L15,4.56l2.11,2.11c-0.94,0.36 -1.61,1.26 -1.61,2.33c0,1.38 1.12,2.5 2.5,2.5c0.36,0 0.69,-0.08 1,-0.21v7.21c0,0.55 -0.45,1 -1,1s-1,-0.45 -1,-1V14c0,-1.1 -0.9,-2 -2,-2h-1V5c0,-1.1 -0.9,-2 -2,-2H6c-1.1,0 -2,0.9 -2,2v16h10v-7.5h1.5v5c0,1.38 1.12,2.5 2.5,2.5s2.5,-1.12 2.5,-2.5V9c0,-0.69 -0.28,-1.32 -0.73,-1.77zM12,10H6V5h6v5z',
+  },
+  {
+    key: 'volume',
+    label: 'Volume',
+    pathData:
+      'M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z',
+  },
+  {
+    key: 'star',
+    label: 'Favorites',
+    pathData:
+      'M12,17.27L18.18,21l-1.64,-7.03L22,9.24l-7.19,-0.61L12,2L9.19,8.63L2,9.24l5.46,4.73L5.82,21z',
+  },
+  {
+    key: 'tune',
+    label: 'Tune / DSP',
+    pathData:
+      'M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z',
+  },
+];
 
 export interface DockSlotConfig {
   slotIndex: number;
@@ -238,6 +403,7 @@ export interface LauncherProjectConfig {
   themeId: LauncherThemeId;
   palette: LauncherPalette;
   leftCardMode: LeftCardMode;
+  carGraphic?: CarGraphic;
   middleCardMode: MiddleCardMode;
   speedUnit: SpeedUnit;
   comapsPackage: CoMapsPackage;
@@ -523,11 +689,15 @@ export function parseAndroidColorsXml(
   return derivePaletteFromCoreColors({ background, dockBg, cardBg, accent });
 }
 
-function vectorDrawableXml(pathData: string, tintHex = '#FFFFFF'): string {
+function vectorDrawableXml(
+  pathData: string,
+  tintHex = '#FFFFFF',
+  sizeDp = 48
+): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="30dp"
-    android:height="30dp"
+    android:width="${sizeDp}dp"
+    android:height="${sizeDp}dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
@@ -548,11 +718,11 @@ export function generateAndroidLauncherProject(
   const pkgPath = cfg.packageId.replace(/\./g, '/');
   const slots = cfg.dockSlots.length === 7 ? cfg.dockSlots : DEFAULT_DOCK_SLOTS;
 
-  // CoMaps freeform left-card rect bounds on 1280x720 (35% left card, above 72dp bottom dock)
+  // CoMaps freeform left-card rect bounds on 1280x720 (35% left card, above 88dp bottom dock)
   const freeformLeftPx = 20;
   const freeformTopPx = 56;
   const freeformRightPx = Math.round(cfg.resolutionWidth * 0.36);
-  const freeformBottomPx = cfg.resolutionHeight - 92;
+  const freeformBottomPx = cfg.resolutionHeight - 108;
 
   const kotlinDockDefaults = slots
     .map((s) => {
@@ -567,6 +737,20 @@ export function generateAndroidLauncherProject(
       )}, ${s.actionType === 'comaps'}, ${s.actionType === 'drawer'})`;
     })
     .join(',\n');
+
+  const kotlinMaterialIconEntries = MATERIAL_DOCK_ICONS.map(
+    (ic) => `        Triple("${ic.key}", "${ic.label}", R.drawable.${getAndroidDrawableName(ic.key)})`
+  ).join(',\n');
+
+  const top4Themes = STOCK_THEME_PRESETS.slice(0, 4);
+  const kotlinThemePresets = top4Themes
+    .map(
+      (t) =>
+        `        ThemePreset("${t.id}", "${t.name}", "${t.palette.background}", "${t.palette.bgGradientStart}", "${t.palette.bgGradientEnd}", "${t.palette.dockBg}", "${t.palette.cardBg}", "${t.palette.surfaceAlt}", "${t.palette.border}", "${t.palette.accent}", "${t.palette.accentSoft}")`
+    )
+    .join(',\n');
+  const xmlEscape = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   const queryPackages = Array.from(
     new Set([
@@ -809,6 +993,8 @@ dependencies {
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     ${
       cfg.includeHcnReceptionPermission
         ? `<uses-permission android:name="media.permission.ACCESS_RECEPTION_SERVICE" />`
@@ -1325,6 +1511,9 @@ import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -1334,6 +1523,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -1377,6 +1567,20 @@ data class DockSlotDefault(
     val isDrawer: Boolean = false
 )
 
+data class ThemePreset(
+    val id: String,
+    val name: String,
+    val background: String,
+    val bgStart: String,
+    val bgEnd: String,
+    val dockBg: String,
+    val cardBg: String,
+    val surfaceAlt: String,
+    val border: String,
+    val accent: String,
+    val accentSoft: String
+)
+
 /**
  * Custom 1280x720 Landscape Car Launcher matching your Stock ZA001 3-Column Glass Layout:
  * - Left Hero Card: Live GPS Speedometer + OpenStreetMap / 1-Tap Freeform CoMaps PiP
@@ -1395,14 +1599,19 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val PREFS_NAME = "za001_launcher_prefs"
         private const val KEY_BOUND_WIDGET_ID = "bound_widget_id"
         private const val KEY_DOCK_PREFIX = "dock_slot_pkg_"
+        private const val KEY_DOCK_ICON_PREFIX = "dock_slot_icon_"
         private const val KEY_SHORTCUT_PREFIX = "quick_shortcut_pkg_"
         private const val KEY_USE_MPH = "launcher_use_mph"
         private const val KEY_SHOW_MAP = "launcher_show_map"
+        private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
+        private const val KEY_THEME_ID = "launcher_theme_id"
         private const val KEY_GITHUB_REPO = "launcher_github_repo"
         private const val DRAWER_SENTINEL = "__APP_DRAWER__"
         private const val LAUNCHER_SETTINGS_SENTINEL = "__LAUNCHER_SETTINGS__"
         private const val BT_MUSIC_SENTINEL = "__BT_MUSIC__"
         private const val COMAPS_PRIMARY_PKG = "${cfg.comapsPackage}"
+        private const val DEFAULT_THEME_ID = "${cfg.themeId}"
+        private const val DEFAULT_CAR_GRAPHIC = "${cfg.carGraphic === 'fusion' ? 'fusion' : 'generic'}"
         private const val USE_MPH = ${cfg.speedUnit === 'MPH' ? 'true' : 'false'}
         private const val DEFAULT_SHOW_MAP = ${cfg.leftCardMode === 'comaps-map' ? 'true' : 'false'}
         private const val FETCH_ALBUM_ART = ${cfg.enableAlbumArtLookup ? 'true' : 'false'}
@@ -1410,6 +1619,14 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private val defaultDockSlots = listOf(
 ${kotlinDockDefaults}
+    )
+
+    private val materialDockIcons = listOf(
+${kotlinMaterialIconEntries}
+    )
+
+    private val themePresets = listOf(
+${kotlinThemePresets}
     )
 
     private val defaultQuickShortcuts = listOf(
@@ -1421,14 +1638,24 @@ ${kotlinDockDefaults}
 
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
+    private lateinit var rootWallpaper: FrameLayout
+    private lateinit var clockCard: LinearLayout
+    private lateinit var middleStatusCard: FrameLayout
+    private lateinit var rightMusicCard: LinearLayout
+    private lateinit var bottomDockBar: LinearLayout
+    private lateinit var quickSlotAddBox: TextView
     private lateinit var widgetContainer: FrameLayout
+    private lateinit var imgCarRoad: ImageView
     private lateinit var mapView: MapView
+    private lateinit var btnBackToCarView: LinearLayout
     private lateinit var txtSpeed: TextView
     private lateinit var txtSpeedUnit: TextView
     private lateinit var txtClock: TextView
     private lateinit var txtClockAmPm: TextView
     private lateinit var txtDate: TextView
     private lateinit var txtWeekday: TextView
+    private var imgBtStatusIcon: ImageView? = null
+    private var txtBtStatusTitle: TextView? = null
     private lateinit var txtMediaSourceBadge: TextView
     private lateinit var imgMediaSourceIcon: ImageView
     private lateinit var txtTrackTitle: TextView
@@ -1436,6 +1663,26 @@ ${kotlinDockDefaults}
     private lateinit var btnMediaPlayPause: ImageButton
     private lateinit var appDrawerOverlay: LinearLayout
     private lateinit var appDrawerRecycler: RecyclerView
+    private lateinit var launcherSettingsOverlay: LinearLayout
+    private lateinit var settingsLeftCard: LinearLayout
+    private lateinit var settingsRightCard: LinearLayout
+    private lateinit var btnUnitKmh: TextView
+    private lateinit var btnUnitMph: TextView
+    private lateinit var btnLeftCarSpeed: TextView
+    private lateinit var btnLeftComaps: TextView
+    private lateinit var btnCarGeneric: TextView
+    private lateinit var btnCarFusion: TextView
+    private lateinit var themeButtons: List<LinearLayout>
+    private lateinit var themeDots: List<View>
+    private lateinit var themeLabels: List<TextView>
+    private lateinit var txtSettingsVersion: TextView
+    private lateinit var txtSettingsRepo: TextView
+    private lateinit var materialIconPickerOverlay: LinearLayout
+    private lateinit var txtIconPickerTitle: TextView
+    private lateinit var iconPickerRecycler: RecyclerView
+    private lateinit var iconSlotTabs: List<LinearLayout>
+    private lateinit var iconSlotImgs: List<ImageView>
+    private lateinit var iconSlotNums: List<TextView>
     private lateinit var dockButtons: List<ImageButton>
     private lateinit var quickShortcutIcons: List<ImageView>
     private lateinit var quickShortcutLabels: List<TextView>
@@ -1447,10 +1694,33 @@ ${kotlinDockDefaults}
     private var lastArtKey = ""
     private var useMph = USE_MPH
     private var showMapCard = DEFAULT_SHOW_MAP
+    private var carGraphic = DEFAULT_CAR_GRAPHIC
+    private var currentThemeId = DEFAULT_THEME_ID
+    private var selectedIconPickerSlot = 0
+    private var isCoMapsPipActive = false
+    private var btAclConnectedCount = 0
 
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             updateClockAndDate()
+        }
+    }
+
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED -> btAclConnectedCount++
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    btAclConnectedCount = (btAclConnectedCount - 1).coerceAtLeast(0)
+                }
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF)
+                    if (state != BluetoothAdapter.STATE_ON) {
+                        btAclConnectedCount = 0
+                    }
+                }
+            }
+            refreshBluetoothStatus()
         }
     }
 
@@ -1462,14 +1732,24 @@ ${kotlinDockDefaults}
         appWidgetManager = AppWidgetManager.getInstance(this)
         appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
 
+        rootWallpaper = findViewById(R.id.rootWallpaper)
+        clockCard = findViewById(R.id.clockCard)
+        middleStatusCard = findViewById(R.id.middleStatusCard)
+        rightMusicCard = findViewById(R.id.rightMusicCard)
+        bottomDockBar = findViewById(R.id.bottomDockBar)
+        quickSlotAddBox = findViewById(R.id.quickSlotAddBox)
         widgetContainer = findViewById(R.id.widgetHostContainer)
+        imgCarRoad = findViewById(R.id.imgCarRoad)
         mapView = findViewById(R.id.osmMapView)
+        btnBackToCarView = findViewById(R.id.btnBackToCarView)
         txtSpeed = findViewById(R.id.txtGpsSpeed)
         txtSpeedUnit = findViewById(R.id.txtGpsUnit)
         txtClock = findViewById(R.id.txtClockTime)
         txtClockAmPm = findViewById(R.id.txtClockAmPm)
         txtDate = findViewById(R.id.txtClockDate)
         txtWeekday = findViewById(R.id.txtClockWeekday)
+        imgBtStatusIcon = findViewById(R.id.imgBtStatusIcon)
+        txtBtStatusTitle = findViewById(R.id.txtBtStatusTitle)
         txtMediaSourceBadge = findViewById(R.id.txtMediaSourceBadge)
         imgMediaSourceIcon = findViewById(R.id.imgMediaSourceIcon)
         txtTrackTitle = findViewById(R.id.txtTrackTitle)
@@ -1477,6 +1757,65 @@ ${kotlinDockDefaults}
         btnMediaPlayPause = findViewById(R.id.btnMediaPlayPause)
         appDrawerOverlay = findViewById(R.id.appDrawerOverlay)
         appDrawerRecycler = findViewById(R.id.appDrawerRecycler)
+        launcherSettingsOverlay = findViewById(R.id.launcherSettingsOverlay)
+        settingsLeftCard = findViewById(R.id.settingsLeftCard)
+        settingsRightCard = findViewById(R.id.settingsRightCard)
+        btnUnitKmh = findViewById(R.id.btnUnitKmh)
+        btnUnitMph = findViewById(R.id.btnUnitMph)
+        btnLeftCarSpeed = findViewById(R.id.btnLeftCarSpeed)
+        btnLeftComaps = findViewById(R.id.btnLeftComaps)
+        btnCarGeneric = findViewById(R.id.btnCarGeneric)
+        btnCarFusion = findViewById(R.id.btnCarFusion)
+        themeButtons = listOf(
+            findViewById(R.id.btnTheme0),
+            findViewById(R.id.btnTheme1),
+            findViewById(R.id.btnTheme2),
+            findViewById(R.id.btnTheme3)
+        )
+        themeDots = listOf(
+            findViewById(R.id.dotTheme0),
+            findViewById(R.id.dotTheme1),
+            findViewById(R.id.dotTheme2),
+            findViewById(R.id.dotTheme3)
+        )
+        themeLabels = listOf(
+            findViewById(R.id.txtTheme0),
+            findViewById(R.id.txtTheme1),
+            findViewById(R.id.txtTheme2),
+            findViewById(R.id.txtTheme3)
+        )
+        txtSettingsVersion = findViewById(R.id.txtSettingsVersion)
+        txtSettingsRepo = findViewById(R.id.txtSettingsRepo)
+        materialIconPickerOverlay = findViewById(R.id.materialIconPickerOverlay)
+        txtIconPickerTitle = findViewById(R.id.txtIconPickerTitle)
+        iconPickerRecycler = findViewById(R.id.iconPickerRecycler)
+        iconSlotTabs = listOf(
+            findViewById(R.id.iconSlotTab0),
+            findViewById(R.id.iconSlotTab1),
+            findViewById(R.id.iconSlotTab2),
+            findViewById(R.id.iconSlotTab3),
+            findViewById(R.id.iconSlotTab4),
+            findViewById(R.id.iconSlotTab5),
+            findViewById(R.id.iconSlotTab6)
+        )
+        iconSlotImgs = listOf(
+            findViewById(R.id.iconSlotImg0),
+            findViewById(R.id.iconSlotImg1),
+            findViewById(R.id.iconSlotImg2),
+            findViewById(R.id.iconSlotImg3),
+            findViewById(R.id.iconSlotImg4),
+            findViewById(R.id.iconSlotImg5),
+            findViewById(R.id.iconSlotImg6)
+        )
+        iconSlotNums = listOf(
+            findViewById(R.id.iconSlotNum0),
+            findViewById(R.id.iconSlotNum1),
+            findViewById(R.id.iconSlotNum2),
+            findViewById(R.id.iconSlotNum3),
+            findViewById(R.id.iconSlotNum4),
+            findViewById(R.id.iconSlotNum5),
+            findViewById(R.id.iconSlotNum6)
+        )
 
         dockButtons = listOf(
             findViewById(R.id.dockSlot0),
@@ -1504,8 +1843,14 @@ ${kotlinDockDefaults}
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         useMph = prefs.getBoolean(KEY_USE_MPH, USE_MPH)
         showMapCard = prefs.getBoolean(KEY_SHOW_MAP, DEFAULT_SHOW_MAP)
+        carGraphic = prefs.getString(KEY_CAR_GRAPHIC, DEFAULT_CAR_GRAPHIC) ?: DEFAULT_CAR_GRAPHIC
+        currentThemeId = prefs.getString(KEY_THEME_ID, DEFAULT_THEME_ID) ?: DEFAULT_THEME_ID
         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
-        mapView.visibility = if (showMapCard) View.VISIBLE else View.GONE
+        applyCarGraphic()
+        syncLeftCardVisibility()
+        if (prefs.contains(KEY_THEME_ID)) {
+            applyColorTheme(currentThemeId)
+        }
         updateClockAndDate()
         setupLeftCard()
         setupWidgetHost()
@@ -1513,30 +1858,99 @@ ${kotlinDockDefaults}
         setupQuickShortcuts()
         setupCustomizableDock()
         setupAppDrawer()
+        setupLauncherSettingsOverlay()
+        setupMaterialIconPickerOverlay()
         requestGpsIfNeeded()
+        refreshBluetoothStatus()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        isCoMapsPipActive = false
     }
 
     override fun onStart() {
         super.onStart()
         appWidgetHost.startListening()
         registerReceiver(clockReceiver, IntentFilter(Intent.ACTION_TIME_TICK))
+        val btFilter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED")
+        }
+        try {
+            registerReceiver(btReceiver, btFilter)
+        } catch (_: Exception) {
+        }
         updateClockAndDate()
+        refreshBluetoothStatus()
     }
 
     override fun onStop() {
         super.onStop()
         appWidgetHost.stopListening()
         try { unregisterReceiver(clockReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
     }
 
     override fun onResume() {
         super.onResume()
         mapView.onResume()
+        refreshBluetoothStatus()
     }
 
     override fun onPause() {
         super.onPause()
         mapView.onPause()
+    }
+
+    private fun refreshBluetoothStatus() {
+        val mediaState = MediaMonitorService.currentState
+        val btMediaActive = !mediaState.isRadio && (
+            mediaState.isPlaying ||
+                mediaState.sourcePackage.contains("bluetooth", ignoreCase = true) ||
+                mediaState.sourcePackage.contains(".bt", ignoreCase = true)
+            )
+
+        var connected = btMediaActive || btAclConnectedCount > 0
+        if (!connected) {
+            try {
+                @Suppress("DEPRECATION")
+                val adapter = BluetoothAdapter.getDefaultAdapter()
+                if (adapter != null && adapter.isEnabled) {
+                    val profiles = intArrayOf(
+                        BluetoothProfile.HEADSET,
+                        BluetoothProfile.A2DP,
+                        11, // A2DP_SINK (automotive head units)
+                        12, // AVRCP_CONTROLLER
+                        16  // HEADSET_CLIENT (HFP hands-free)
+                    )
+                    for (profile in profiles) {
+                        val state = try {
+                            adapter.getProfileConnectionState(profile)
+                        } catch (_: Throwable) {
+                            BluetoothProfile.STATE_DISCONNECTED
+                        }
+                        if (state == BluetoothProfile.STATE_CONNECTED) {
+                            connected = true
+                            break
+                        }
+                    }
+                }
+            } catch (_: SecurityException) {
+            } catch (_: Throwable) {
+            }
+        }
+
+        imgBtStatusIcon?.setImageResource(
+            if (connected) R.drawable.ic_bt_connected else R.drawable.ic_bt_disconnected
+        )
+        txtBtStatusTitle?.text = if (connected) "BT Connected" else "BT Disconnected"
     }
 
     private fun updateClockAndDate() {
@@ -1547,11 +1961,60 @@ ${kotlinDockDefaults}
         txtWeekday.text = SimpleDateFormat("EEEE", Locale.getDefault()).format(now)
     }
 
+    private fun syncLeftCardVisibility() {
+        val mapVis = if (showMapCard) View.VISIBLE else View.GONE
+        mapView.visibility = mapVis
+        btnBackToCarView.visibility = mapVis
+    }
+
+    private fun returnToCarAndSpeedView(bringHomeToFront: Boolean = true) {
+        isCoMapsPipActive = false
+        showMapCard = false
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SHOW_MAP, false)
+            .apply()
+        syncLeftCardVisibility()
+
+        if (bringHomeToFront) {
+            // Bring the launcher home task back over CoMaps PiP while keeping CoMaps running in the background
+            try {
+                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    setPackage(packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                }
+                startActivity(homeIntent)
+            } catch (_: Exception) {
+                try {
+                    val selfIntent = Intent(this, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                    startActivity(selfIntent)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun toggleCoMapsPipFromDock() {
+        if (isCoMapsPipActive || showMapCard) {
+            returnToCarAndSpeedView(bringHomeToFront = true)
+        } else {
+            launchCoMaps(freeformCardBounds = true)
+        }
+    }
+
     private fun setupLeftCard() {
         mapView.setTileSource(TileSourceFactory.MAPNIK)
         mapView.setMultiTouchControls(true)
         mapView.controller.setZoom(15.5)
         mapView.controller.setCenter(GeoPoint(37.7749, -122.4194))
+
+        // Corner button shown ONLY on the map view to return directly to the clean Car & Speed card
+        btnBackToCarView.setOnClickListener {
+            returnToCarAndSpeedView(bringHomeToFront = true)
+        }
 
         // Tap left card to launch CoMaps inside the left-card PiP bounds (long-press for full screen)
         val leftCard = findViewById<FrameLayout>(R.id.leftHeroCard)
@@ -1617,68 +2080,390 @@ ${kotlinDockDefaults}
     }
 
     private fun showLauncherSettingsDialog() {
+        syncSettingsOverlayUi()
+        materialIconPickerOverlay.visibility = View.GONE
+        appDrawerOverlay.visibility = View.GONE
+        launcherSettingsOverlay.visibility = View.VISIBLE
+    }
+
+    private fun setupLauncherSettingsOverlay() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val currentVer = getInstalledVersionName()
-        val currentRepo = getConfiguredGithubRepo()
-        val items = arrayOf(
-            "Check GitHub for Update (Current: v\$currentVer)",
-            "GitHub Update Repo: \${if (currentRepo.isNotBlank()) currentRepo else "Tap to set owner/repo"}",
-            "Speed Unit: \${if (useMph) "mph (tap to switch to km/h)" else "km/h (tap to switch to mph)"}",
-            "Left Card: \${if (showMapCard) "CoMaps Live Map (tap for 2008 Fusion)" else "2008 Fusion (tap for CoMaps Map)"}",
-            "Media & NavRadio+ Access (Notification Listener)",
-            "Set as Default Home Launcher",
-            "Reset Dock & Quick Shortcuts to Defaults",
-            "Open Head Unit / Android Settings"
+        val density = resources.displayMetrics.density
+
+        findViewById<View>(R.id.btnCloseSettings).setOnClickListener {
+            launcherSettingsOverlay.visibility = View.GONE
+        }
+
+        btnUnitKmh.setOnClickListener {
+            useMph = false
+            prefs.edit().putBoolean(KEY_USE_MPH, false).apply()
+            txtSpeedUnit.text = "km/h"
+            lastLocation?.let { onLocationChanged(it) }
+            syncSettingsOverlayUi()
+        }
+
+        btnUnitMph.setOnClickListener {
+            useMph = true
+            prefs.edit().putBoolean(KEY_USE_MPH, true).apply()
+            txtSpeedUnit.text = "mph"
+            lastLocation?.let { onLocationChanged(it) }
+            syncSettingsOverlayUi()
+        }
+
+        btnLeftCarSpeed.setOnClickListener {
+            showMapCard = false
+            prefs.edit().putBoolean(KEY_SHOW_MAP, false).apply()
+            syncLeftCardVisibility()
+            syncSettingsOverlayUi()
+        }
+
+        btnLeftComaps.setOnClickListener {
+            showMapCard = true
+            prefs.edit().putBoolean(KEY_SHOW_MAP, true).apply()
+            syncLeftCardVisibility()
+            syncSettingsOverlayUi()
+        }
+
+        btnCarGeneric.setOnClickListener {
+            carGraphic = "generic"
+            prefs.edit().putString(KEY_CAR_GRAPHIC, "generic").apply()
+            applyCarGraphic()
+            syncSettingsOverlayUi()
+        }
+
+        btnCarFusion.setOnClickListener {
+            carGraphic = "fusion"
+            prefs.edit().putString(KEY_CAR_GRAPHIC, "fusion").apply()
+            applyCarGraphic()
+            syncSettingsOverlayUi()
+        }
+
+        findViewById<View>(R.id.btnOpenDockIcons).setOnClickListener {
+            launcherSettingsOverlay.visibility = View.GONE
+            openMaterialIconPickerOverlay(0)
+        }
+
+        themePresets.forEachIndexed { idx, preset ->
+            themeLabels[idx].text = preset.name
+            themeDots[idx].background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(preset.accent))
+                setStroke((1.5f * density).toInt(), Color.parseColor("#66FFFFFF"))
+            }
+            themeButtons[idx].setOnClickListener {
+                currentThemeId = preset.id
+                prefs.edit().putString(KEY_THEME_ID, preset.id).apply()
+                applyColorTheme(preset.id)
+                syncSettingsOverlayUi()
+            }
+        }
+
+        findViewById<View>(R.id.btnEditGithubRepo).setOnClickListener {
+            promptForGithubRepo(runCheckAfter = false)
+        }
+        txtSettingsRepo.setOnClickListener {
+            promptForGithubRepo(runCheckAfter = false)
+        }
+
+        findViewById<View>(R.id.btnCheckGithubUpdate).setOnClickListener {
+            checkForGithubUpdate()
+        }
+
+        findViewById<View>(R.id.btnPermNotif).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+
+        findViewById<View>(R.id.btnDefaultHome).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+
+        findViewById<View>(R.id.btnResetDock).setOnClickListener {
+            val editor = prefs.edit()
+            for (i in 0..6) {
+                editor.remove("\$KEY_DOCK_PREFIX\$i")
+                editor.remove("\$KEY_DOCK_ICON_PREFIX\$i")
+            }
+            for (i in 0..3) editor.remove("\$KEY_SHORTCUT_PREFIX\$i")
+            editor.apply()
+            setupQuickShortcuts()
+            setupCustomizableDock()
+            refreshIconPickerOverlayUi()
+        }
+
+        findViewById<View>(R.id.btnSystemSettings).setOnClickListener {
+            val carSettings = packageManager.getLaunchIntentForPackage("com.hcn.autosetting")
+            if (carSettings != null) {
+                startActivity(carSettings)
+            } else {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        }
+
+        syncSettingsOverlayUi()
+    }
+
+    private fun stylePillButton(btn: TextView, active: Boolean) {
+        if (active) {
+            btn.setBackgroundResource(R.drawable.bg_pill_active)
+            btn.setTextColor(Color.parseColor("#1E1B4B"))
+        } else {
+            btn.setBackgroundResource(R.drawable.bg_pill_inactive)
+            btn.setTextColor(Color.parseColor("#E6FFFFFF"))
+        }
+    }
+
+    private fun applyCarGraphic() {
+        imgCarRoad.setImageResource(
+            if (carGraphic == "fusion") R.drawable.bg_car_fusion_road else R.drawable.bg_car_generic_road
         )
-        AlertDialog.Builder(this)
-            .setTitle("Launcher Settings")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> checkForGithubUpdate()
-                    1 -> promptForGithubRepo(runCheckAfter = false)
-                    2 -> {
-                        useMph = !useMph
-                        prefs.edit().putBoolean(KEY_USE_MPH, useMph).apply()
-                        txtSpeedUnit.text = if (useMph) "mph" else "km/h"
-                        lastLocation?.let { onLocationChanged(it) }
-                    }
-                    3 -> {
-                        showMapCard = !showMapCard
-                        prefs.edit().putBoolean(KEY_SHOW_MAP, showMapCard).apply()
-                        mapView.visibility = if (showMapCard) View.VISIBLE else View.GONE
-                    }
-                    4 -> {
-                        try {
-                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        } catch (_: Exception) {
-                        }
-                    }
-                    5 -> {
-                        try {
-                            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                        } catch (_: Exception) {
-                        }
-                    }
-                    6 -> {
-                        val editor = prefs.edit()
-                        for (i in 0..6) editor.remove("\$KEY_DOCK_PREFIX\$i")
-                        for (i in 0..3) editor.remove("\$KEY_SHORTCUT_PREFIX\$i")
-                        editor.apply()
-                        setupQuickShortcuts()
-                        setupCustomizableDock()
-                    }
-                    7 -> {
-                        val carSettings = packageManager.getLaunchIntentForPackage("com.hcn.autosetting")
-                        if (carSettings != null) {
-                            startActivity(carSettings)
-                        } else {
-                            startActivity(Intent(Settings.ACTION_SETTINGS))
-                        }
+    }
+
+    private fun syncSettingsOverlayUi() {
+        val density = resources.displayMetrics.density
+        stylePillButton(btnUnitKmh, !useMph)
+        stylePillButton(btnUnitMph, useMph)
+        stylePillButton(btnLeftCarSpeed, !showMapCard)
+        stylePillButton(btnLeftComaps, showMapCard)
+        stylePillButton(btnCarGeneric, carGraphic != "fusion")
+        stylePillButton(btnCarFusion, carGraphic == "fusion")
+
+        themePresets.forEachIndexed { idx, preset ->
+            val isSelected = currentThemeId == preset.id
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(Color.parseColor(if (isSelected) "#40FFFFFF" else "#16FFFFFF"))
+                setStroke(
+                    (if (isSelected) 1.5f * density else 1f * density).toInt(),
+                    Color.parseColor(if (isSelected) "#99FFFFFF" else "#28FFFFFF")
+                )
+            }
+            themeButtons[idx].background = bg
+            themeLabels[idx].setTextColor(Color.parseColor(if (isSelected) "#FFFFFF" else "#D9FFFFFF"))
+        }
+
+        txtSettingsVersion.text = "v\${getInstalledVersionName()}"
+        val repo = getConfiguredGithubRepo()
+        txtSettingsRepo.text = if (repo.isNotBlank()) "Repo: \$repo" else "Repo: Tap to set owner/repo"
+    }
+
+    private fun withHexAlpha(alphaHex: String, colorHex: String): Int {
+        return Color.parseColor("#\$alphaHex\${colorHex.removePrefix("#")}")
+    }
+
+    private fun applyColorTheme(themeId: String) {
+        val preset = themePresets.firstOrNull { it.id == themeId } ?: return
+        val density = resources.displayMetrics.density
+
+        rootWallpaper.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor(preset.bgStart),
+                Color.parseColor(preset.background),
+                Color.parseColor(preset.bgEnd)
+            )
+        )
+        bottomDockBar.setBackgroundColor(withHexAlpha("88", preset.dockBg))
+
+        val makeGlassCard = { radiusDp: Float ->
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusDp * density
+                setColor(withHexAlpha("4D", preset.cardBg))
+                setStroke((1f * density).toInt(), withHexAlpha("38", preset.border))
+            }
+        }
+        clockCard.background = makeGlassCard(18f)
+        middleStatusCard.background = makeGlassCard(18f)
+        quickShortcutIcons.forEach { it.background = makeGlassCard(16f) }
+        quickSlotAddBox.background = makeGlassCard(16f)
+
+        rightMusicCard.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor(preset.accentSoft),
+                Color.parseColor(preset.surfaceAlt)
+            )
+        ).apply {
+            cornerRadius = 18f * density
+            setStroke((1f * density).toInt(), withHexAlpha("38", preset.border))
+        }
+
+        val overlayBg = withHexAlpha("F4", preset.background)
+        launcherSettingsOverlay.setBackgroundColor(overlayBg)
+        materialIconPickerOverlay.setBackgroundColor(overlayBg)
+        appDrawerOverlay.setBackgroundColor(withHexAlpha("EB", preset.background))
+
+        val makeSettingsCard = {
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14f * density
+                setColor(withHexAlpha("70", preset.cardBg))
+                setStroke((1f * density).toInt(), withHexAlpha("55", preset.border))
+            }
+        }
+        settingsLeftCard.background = makeSettingsCard()
+        settingsRightCard.background = makeSettingsCard()
+    }
+
+    private fun openMaterialIconPickerOverlay(slotIndex: Int) {
+        selectedIconPickerSlot = slotIndex.coerceIn(0, dockButtons.lastIndex)
+        launcherSettingsOverlay.visibility = View.GONE
+        appDrawerOverlay.visibility = View.GONE
+        refreshIconPickerOverlayUi()
+        materialIconPickerOverlay.visibility = View.VISIBLE
+    }
+
+    private fun setupMaterialIconPickerOverlay() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val density = resources.displayMetrics.density
+
+        findViewById<View>(R.id.btnCloseIconPicker).setOnClickListener {
+            materialIconPickerOverlay.visibility = View.GONE
+        }
+
+        findViewById<View>(R.id.btnIconPickerUseApp).setOnClickListener {
+            val idx = selectedIconPickerSlot
+            val fallback = defaultDockSlots[idx]
+            val currentPkg = prefs.getString("\$KEY_DOCK_PREFIX\$idx", fallback.packageName)
+                ?: fallback.packageName
+            prefs.edit().putString("\$KEY_DOCK_ICON_PREFIX\$idx", "app").apply()
+            bindDockButtonVisual(idx, dockButtons[idx], currentPkg, fallback)
+            refreshIconPickerOverlayUi()
+        }
+
+        iconSlotTabs.forEachIndexed { idx, tab ->
+            tab.setOnClickListener {
+                selectedIconPickerSlot = idx
+                refreshIconPickerOverlayUi()
+            }
+        }
+
+        iconPickerRecycler.layoutManager = GridLayoutManager(this, 6)
+        iconPickerRecycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val cell = LinearLayout(parent.context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(
+                        (8 * density).toInt(),
+                        (10 * density).toInt(),
+                        (8 * density).toInt(),
+                        (10 * density).toInt()
+                    )
+                    layoutParams = ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (84 * density).toInt()
+                    ).apply {
+                        val m = (4 * density).toInt()
+                        setMargins(m, m, m, m)
                     }
                 }
+                val img = ImageView(parent.context).apply {
+                    id = android.R.id.icon
+                    layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+                val txt = TextView(parent.context).apply {
+                    id = android.R.id.text1
+                    textSize = 12f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(0, (4 * density).toInt(), 0, 0)
+                }
+                cell.addView(img)
+                cell.addView(txt)
+                return object : RecyclerView.ViewHolder(cell) {}
             }
-            .setNegativeButton("Close", null)
-            .show()
+
+            override fun getItemCount() = materialDockIcons.size
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val (key, label, resId) = materialDockIcons[position]
+                val activeKey = getActiveMaterialIconKey(selectedIconPickerSlot)
+                val isSelected = activeKey == key
+
+                val cell = holder.itemView as LinearLayout
+                val img = cell.findViewById<ImageView>(android.R.id.icon)
+                val txt = cell.findViewById<TextView>(android.R.id.text1)
+
+                img.setImageResource(resId)
+                txt.text = label
+                if (isSelected) {
+                    cell.setBackgroundResource(R.drawable.bg_pill_active)
+                    img.setColorFilter(Color.parseColor("#1E1B4B"))
+                    txt.setTextColor(Color.parseColor("#1E1B4B"))
+                } else {
+                    cell.setBackgroundResource(R.drawable.bg_pill_inactive)
+                    img.clearColorFilter()
+                    txt.setTextColor(Color.parseColor("#FFFFFF"))
+                }
+
+                cell.setOnClickListener {
+                    val idx = selectedIconPickerSlot
+                    val fallback = defaultDockSlots[idx]
+                    val currentPkg = prefs.getString("\$KEY_DOCK_PREFIX\$idx", fallback.packageName)
+                        ?: fallback.packageName
+                    prefs.edit().putString("\$KEY_DOCK_ICON_PREFIX\$idx", "material:\$key").apply()
+                    bindDockButtonVisual(idx, dockButtons[idx], currentPkg, fallback)
+                    refreshIconPickerOverlayUi()
+                }
+            }
+        }
+    }
+
+    private fun getActiveMaterialIconKey(slotIdx: Int): String? {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString("\$KEY_DOCK_ICON_PREFIX\$slotIdx", "") ?: ""
+        if (saved.startsWith("material:")) return saved.removePrefix("material:")
+        if (saved == "app") return null
+        val fallback = defaultDockSlots[slotIdx]
+        val currentPkg = prefs.getString("\$KEY_DOCK_PREFIX\$slotIdx", fallback.packageName)
+            ?: fallback.packageName
+        if (currentPkg == DRAWER_SENTINEL) return "apps"
+        if (currentPkg == fallback.packageName) {
+            return materialDockIcons.firstOrNull { it.third == fallback.fallbackIconRes }?.first
+        }
+        return null
+    }
+
+    private fun refreshIconPickerOverlayUi() {
+        txtIconPickerTitle.text = "Material Icons — Dock Slot #\${selectedIconPickerSlot + 1}"
+        iconSlotTabs.forEachIndexed { idx, tab ->
+            val active = idx == selectedIconPickerSlot
+            val img = iconSlotImgs[idx]
+            val num = iconSlotNums[idx]
+            val activeKey = getActiveMaterialIconKey(idx)
+            val materialMatch = activeKey?.let { k -> materialDockIcons.firstOrNull { it.first == k } }
+
+            if (materialMatch != null) {
+                img.setImageResource(materialMatch.third)
+            } else {
+                img.setImageDrawable(dockButtons[idx].drawable)
+            }
+
+            if (active) {
+                tab.setBackgroundResource(R.drawable.bg_pill_active)
+                num.setTextColor(Color.parseColor("#1E1B4B"))
+                if (materialMatch != null) {
+                    img.setColorFilter(Color.parseColor("#1E1B4B"))
+                } else {
+                    img.clearColorFilter()
+                }
+            } else {
+                tab.setBackgroundResource(R.drawable.bg_pill_inactive)
+                num.setTextColor(Color.parseColor("#E6FFFFFF"))
+                img.clearColorFilter()
+            }
+        }
+        iconPickerRecycler.adapter?.notifyDataSetChanged()
     }
 
     private fun promptForGithubRepo(runCheckAfter: Boolean) {
@@ -1695,6 +2480,7 @@ ${kotlinDockDefaults}
             .setPositiveButton("Save") { _, _ ->
                 val cleaned = LauncherUpdater.normalizeRepo(input.text.toString())
                 prefs.edit().putString(KEY_GITHUB_REPO, cleaned).apply()
+                syncSettingsOverlayUi()
                 if (runCheckAfter && cleaned.isNotBlank()) {
                     checkForGithubUpdate()
                 }
@@ -1835,7 +2621,7 @@ ${kotlinDockDefaults}
             val assignedPkg = prefs.getString("\$KEY_DOCK_PREFIX\$idx", fallback.packageName)
                 ?: fallback.packageName
 
-            bindDockButtonVisual(btn, assignedPkg, fallback)
+            bindDockButtonVisual(idx, btn, assignedPkg, fallback)
 
             btn.setOnClickListener {
                 val currentPkg = prefs.getString("\$KEY_DOCK_PREFIX\$idx", fallback.packageName)
@@ -1849,35 +2635,84 @@ ${kotlinDockDefaults}
                     currentPkg == BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
                     currentPkg == "app.comaps.google" || currentPkg == "app.comaps.fdroid" ||
                         currentPkg.startsWith("app.comaps.google/") || currentPkg.startsWith("app.comaps.fdroid/") -> {
-                        launchCoMaps(freeformCardBounds = false)
+                        toggleCoMapsPipFromDock()
                     }
                     else -> launchPackage(currentPkg)
                 }
             }
 
-            // Long-press any of the 7 dock icons to swap it to any installed app
+            // Long-press any of the 7 dock icons to swap its app or pick a Material Icon
             btn.setOnLongClickListener {
-                showAppPickerForKey("\$KEY_DOCK_PREFIX\$idx", "Customize Dock Icon #\${idx + 1}", includeDrawer = true) { chosen ->
-                    bindDockButtonVisual(btn, chosen, fallback)
-                }
+                showDockSlotOptionsDialog(idx, btn, fallback)
                 true
             }
         }
     }
 
+    private fun showDockSlotOptionsDialog(
+        idx: Int,
+        btn: ImageButton,
+        fallback: DockSlotDefault
+    ) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val options = arrayOf(
+            "Change App",
+            "Change Icon (Material Icons)",
+            "Reset Slot to Default"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Customize Dock Slot #\${idx + 1}")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAppPickerForKey(
+                        "\$KEY_DOCK_PREFIX\$idx",
+                        "Choose App for Dock Slot #\${idx + 1}",
+                        includeDrawer = true
+                    ) { chosen ->
+                        bindDockButtonVisual(idx, btn, chosen, fallback)
+                    }
+                    1 -> openMaterialIconPickerOverlay(idx)
+                    2 -> {
+                        prefs.edit()
+                            .remove("\$KEY_DOCK_PREFIX\$idx")
+                            .remove("\$KEY_DOCK_ICON_PREFIX\$idx")
+                            .apply()
+                        bindDockButtonVisual(idx, btn, fallback.packageName, fallback)
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun bindDockButtonVisual(
+        idx: Int,
         btn: ImageButton,
         pkg: String,
         fallback: DockSlotDefault
     ) {
-        if (pkg == DRAWER_SENTINEL) {
-            btn.setImageResource(R.drawable.ic_dock_apps)
-            return
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedIcon = prefs.getString("\$KEY_DOCK_ICON_PREFIX\$idx", "") ?: ""
+        if (savedIcon.startsWith("material:")) {
+            val key = savedIcon.removePrefix("material:")
+            val match = materialDockIcons.firstOrNull { it.first == key }
+            if (match != null) {
+                btn.imageTintList = null
+                btn.setImageResource(match.third)
+                return
+            }
         }
-        // Keep crisp stock white line icon when using default slot package; show real app icon if user swaps to another app
-        if (pkg == fallback.packageName) {
-            btn.setImageResource(fallback.fallbackIconRes)
-            return
+        if (savedIcon != "app") {
+            if (pkg == DRAWER_SENTINEL) {
+                btn.imageTintList = null
+                btn.setImageResource(R.drawable.ic_dock_apps)
+                return
+            }
+            if (pkg == fallback.packageName) {
+                btn.imageTintList = null
+                btn.setImageResource(fallback.fallbackIconRes)
+                return
+            }
         }
         if (pkg.contains('/')) {
             val parts = pkg.split('/', limit = 2)
@@ -2030,11 +2865,13 @@ ${kotlinDockDefaults}
             try {
                 val bounds = Rect(${freeformLeftPx}, ${freeformTopPx}, ${freeformRightPx}, ${freeformBottomPx})
                 val opts = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+                isCoMapsPipActive = true
                 startActivity(intent, opts.toBundle())
                 return
             } catch (_: Exception) {
             }
         }
+        isCoMapsPipActive = false
         try {
             startActivity(intent)
         } catch (_: Exception) {
@@ -2164,6 +3001,7 @@ ${kotlinDockDefaults}
                 btnMediaPlayPause.setImageResource(
                     if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
                 )
+                refreshBluetoothStatus()
             }
         }
     }
@@ -2255,6 +3093,21 @@ ${kotlinDockDefaults}
     }
 
     @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        when {
+            materialIconPickerOverlay.visibility == View.VISIBLE -> {
+                materialIconPickerOverlay.visibility = View.GONE
+            }
+            launcherSettingsOverlay.visibility == View.VISIBLE -> {
+                launcherSettingsOverlay.visibility = View.GONE
+            }
+            appDrawerOverlay.visibility == View.VISIBLE -> {
+                appDrawerOverlay.visibility = View.GONE
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     override fun onProviderEnabled(provider: String) {}
     override fun onProviderDisabled(provider: String) {}
@@ -2270,18 +3123,22 @@ ${kotlinDockDefaults}
             android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="${s.label}"
-            android:padding="14dp"
+            android:padding="16dp"
             android:scaleType="fitCenter"
             android:src="@drawable/${getAndroidDrawableName(s.iconKey)}" />`
     )
     .join('\n\n');
 
   const overlayBgHex = `#EB${palette.background.replace('#', '')}`;
+  const settingsOverlayBgHex = `#F4${palette.background.replace('#', '')}`;
   const cardAlphaHex = `#4D${palette.cardBg.replace('#', '')}`;
+  const settingsCardAlphaHex = `#70${palette.cardBg.replace('#', '')}`;
   const borderAlphaHex = `#38${palette.border.replace('#', '')}`;
+  const settingsBorderAlphaHex = `#55${palette.border.replace('#', '')}`;
 
   const activityMainXml = `<?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootWallpaper"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_wallpaper_stock">
@@ -2302,7 +3159,7 @@ ${kotlinDockDefaults}
             android:paddingHorizontal="18dp"
             android:paddingBottom="10dp">
 
-            <!-- LEFT HERO CARD (~35%): 2008 Ford Fusion Highway + GPS Speedometer / Tap for CoMaps PiP -->
+            <!-- LEFT HERO CARD (~35%): Car Highway + GPS Speedometer / Tap for CoMaps PiP -->
             <FrameLayout
                 android:id="@+id/leftHeroCard"
                 android:layout_width="0dp"
@@ -2313,12 +3170,12 @@ ${kotlinDockDefaults}
                 android:clipToOutline="true">
 
                 <ImageView
-                    android:id="@+id/imgFusionRoad"
+                    android:id="@+id/imgCarRoad"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:contentDescription="2008 Ford Fusion Highway"
+                    android:contentDescription="Highway Car View"
                     android:scaleType="centerCrop"
-                    android:src="@drawable/bg_fusion_2008_road" />
+                    android:src="@drawable/${cfg.carGraphic === 'fusion' ? 'bg_car_fusion_road' : 'bg_car_generic_road'}" />
 
                 <org.osmdroid.views.MapView
                     android:id="@+id/osmMapView"
@@ -2350,6 +3207,38 @@ ${kotlinDockDefaults}
                         android:text="${cfg.speedUnit === 'MPH' ? 'mph' : 'km/h'}"
                         android:textColor="@color/launcher_text_secondary"
                         android:textSize="16sp" />
+                </LinearLayout>
+
+                <!-- Shown ONLY when the Map view is visible so the Car & Speed view stays completely clean -->
+                <LinearLayout
+                    android:id="@+id/btnBackToCarView"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|end"
+                    android:layout_margin="12dp"
+                    android:background="@drawable/bg_map_overlay_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
+                    android:visibility="${cfg.leftCardMode === 'comaps-map' ? 'visible' : 'gone'}">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="Car and Speed View"
+                        android:src="@drawable/ic_dock_carlink" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Car &amp; Speed"
+                        android:textColor="@color/launcher_text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <TextView
@@ -2387,6 +3276,7 @@ ${kotlinDockDefaults}
 
                         <!-- Clock & Date Frosted Card -->
                         <LinearLayout
+                            android:id="@+id/clockCard"
                             android:layout_width="match_parent"
                             android:layout_height="0dp"
                             android:layout_marginBottom="12dp"
@@ -2483,11 +3373,22 @@ ${kotlinDockDefaults}
                                     android:gravity="center"
                                     android:orientation="vertical">
 
+                                    <ImageView
+                                        android:id="@+id/imgBtStatusIcon"
+                                        android:layout_width="46dp"
+                                        android:layout_height="46dp"
+                                        android:layout_marginBottom="6dp"
+                                        android:contentDescription="Bluetooth Status"
+                                        android:src="@drawable/ic_bt_disconnected" />
+
                                     <TextView
+                                        android:id="@+id/txtBtStatusTitle"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
                                         android:gravity="center"
-                                        android:text="BT Connected"
+                                        android:includeFontPadding="false"
+                                        android:maxLines="1"
+                                        android:text="BT Disconnected"
                                         android:textColor="@color/launcher_text_primary"
                                         android:textSize="26sp"
                                         android:textStyle="bold" />
@@ -2495,11 +3396,13 @@ ${kotlinDockDefaults}
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginTop="6dp"
+                                        android:layout_marginTop="4dp"
                                         android:gravity="center"
+                                        android:includeFontPadding="false"
+                                        android:maxLines="1"
                                         android:text="Tap for Bluetooth"
                                         android:textColor="@color/launcher_text_secondary"
-                                        android:textSize="17sp" />
+                                        android:textSize="16sp" />
                                 </LinearLayout>
                             </FrameLayout>
                         </FrameLayout>
@@ -2720,6 +3623,7 @@ ${kotlinDockDefaults}
                         android:orientation="vertical">
 
                         <TextView
+                            android:id="@+id/quickSlotAddBox"
                             android:layout_width="50dp"
                             android:layout_height="50dp"
                             android:background="@drawable/bg_glass_card"
@@ -2768,14 +3672,15 @@ ${kotlinDockDefaults}
             </LinearLayout>
         </LinearLayout>
 
-        <!-- BOTTOM 7-ICON DOCK BAR (Tap to Launch · Long-Press Any Icon to Customize) -->
+        <!-- BOTTOM 7-ICON DOCK BAR (Tap to Launch · Long-Press Any Icon to Change App or Material Icon) -->
         <LinearLayout
+            android:id="@+id/bottomDockBar"
             android:layout_width="match_parent"
-            android:layout_height="72dp"
+            android:layout_height="88dp"
             android:background="@color/launcher_dock_bg"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="20dp">
+            android:paddingHorizontal="16dp">
 
 ${dockButtonsXml}
         </LinearLayout>
@@ -2787,6 +3692,8 @@ ${dockButtonsXml}
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="${overlayBgHex}"
+        android:clickable="true"
+        android:focusable="true"
         android:orientation="vertical"
         android:padding="20dp"
         android:visibility="gone">
@@ -2822,6 +3729,689 @@ ${dockButtonsXml}
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="14dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <!-- Full-Screen Launcher Settings Overlay (Matches Preview Layout) -->
+    <LinearLayout
+        android:id="@+id/launcherSettingsOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="${settingsOverlayBgHex}"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:visibility="gone">
+
+        <!-- Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:contentDescription="Settings"
+                android:src="@drawable/ic_dock_settings"
+                android:tint="#7DD3FC" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="Launcher Settings"
+                android:textColor="#FFFFFF"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCloseSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_pill_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="22dp"
+                android:text="✕  Close"
+                android:textColor="#1E1B4B"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 2-Column Frosted Glass Cards -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="16dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- Left Settings Card -->
+            <LinearLayout
+                android:id="@+id/settingsLeftCard"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="14dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_settings_card"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <!-- Speedometer Units -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="SPEEDOMETER UNITS"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnUnitKmh"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="km/h"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnUnitMph"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="mph"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Left Hero Card -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="LEFT HERO CARD"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnLeftCarSpeed"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Car &amp; Speed"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnLeftComaps"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="CoMaps PiP"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Car Graphic Style -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="CAR GRAPHIC"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnCarGeneric"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Generic Car"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCarFusion"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Fusion"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Bottom Dock Icons -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="BOTTOM DOCK ICONS"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:id="@+id/btnOpenDockIcons"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_pill_inactive"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="Dock Icons"
+                        android:src="@drawable/ic_dock_apps" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:text="Change Dock Icons (Material Icons)"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Right Settings Card -->
+            <LinearLayout
+                android:id="@+id/settingsRightCard"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_settings_card"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <!-- Color Theme -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="COLOR THEME"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="54dp"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/btnTheme0"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp">
+
+                        <View
+                            android:id="@+id/dotTheme0"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp" />
+
+                        <TextView
+                            android:id="@+id/txtTheme0"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="${xmlEscape(top4Themes[0].name)}"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnTheme1"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp">
+
+                        <View
+                            android:id="@+id/dotTheme1"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp" />
+
+                        <TextView
+                            android:id="@+id/txtTheme1"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="${xmlEscape(top4Themes[1].name)}"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="54dp"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/btnTheme2"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp">
+
+                        <View
+                            android:id="@+id/dotTheme2"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp" />
+
+                        <TextView
+                            android:id="@+id/txtTheme2"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="${xmlEscape(top4Themes[2].name)}"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnTheme3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp">
+
+                        <View
+                            android:id="@+id/dotTheme3"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp" />
+
+                        <TextView
+                            android:id="@+id/txtTheme3"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="${xmlEscape(top4Themes[3].name)}"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Divider -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="#28FFFFFF" />
+
+                <!-- GitHub OTA Update -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:text="GITHUB OTA UPDATE"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/txtSettingsVersion"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="v1.0.0"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnEditGithubRepo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="2dp"
+                        android:text="Edit Repo"
+                        android:textColor="#7DD3FC"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtSettingsRepo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:clickable="true"
+                    android:ellipsize="end"
+                    android:focusable="true"
+                    android:maxLines="1"
+                    android:text="Repo: Tap to set owner/repo"
+                    android:textColor="#99FFFFFF"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btnCheckGithubUpdate"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_pill_active"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="Check GitHub for Update"
+                    android:textColor="#1E1B4B"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Compact Head-Unit Utilities Strip -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnPermNotif"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Media Access"
+                android:textColor="#E6FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnDefaultHome"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Default Home"
+                android:textColor="#E6FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnResetDock"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Reset Dock"
+                android:textColor="#E6FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnSystemSettings"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Car Settings"
+                android:textColor="#E6FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Full-Screen Material Icons Picker Overlay (Matches Preview Layout) -->
+    <LinearLayout
+        android:id="@+id/materialIconPickerOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="${settingsOverlayBgHex}"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:padding="22dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="Material Icons"
+                android:src="@drawable/ic_dock_apps"
+                android:tint="#7DD3FC" />
+
+            <TextView
+                android:id="@+id/txtIconPickerTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="Material Icons — Dock Slot #1"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnIconPickerUseApp"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:text="Use App Icon"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnCloseIconPicker"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_pill_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="22dp"
+                android:text="✕  Done"
+                android:textColor="#1E1B4B"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 7-Slot Selector Strip -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="68dp"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+${[0, 1, 2, 3, 4, 5, 6]
+  .map(
+    (idx) => `            <LinearLayout
+                android:id="@+id/iconSlotTab${idx}"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"${idx < 6 ? '\n                android:layout_marginEnd="8dp"' : ''}
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/iconSlotImg${idx}"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:contentDescription="Dock Slot ${idx + 1}"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/iconSlotNum${idx}"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="monospace"
+                    android:text="#${idx + 1}"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>`
+  )
+  .join('\n\n')}
+        </LinearLayout>
+
+        <!-- 24 Material Icons Grid -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/iconPickerRecycler"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="12dp"
             android:layout_weight="1" />
     </LinearLayout>
 </FrameLayout>
@@ -2922,108 +4512,123 @@ ${dockButtonsXml}
 </shape>
 `,
     },
+    {
+      path: 'app/src/main/res/drawable/bg_map_overlay_btn.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#C20F172A" />
+    <stroke android:width="1dp" android:color="#66FFFFFF" />
+    <corners android:radius="12dp" />
+</shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_settings_card.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="${settingsCardAlphaHex}" />
+    <stroke android:width="1dp" android:color="${settingsBorderAlphaHex}" />
+    <corners android:radius="14dp" />
+</shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_pill_active.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFFFFF" />
+    <corners android:radius="10dp" />
+</shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_pill_inactive.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#1EFFFFFF" />
+    <stroke android:width="1dp" android:color="#2EFFFFFF" />
+    <corners android:radius="10dp" />
+</shape>
+`,
+    },
   ];
 
   const iconFill = palette.textPrimary;
   const playIconFill = palette.background;
 
+  const materialDockDrawables: ZipFileEntry[] = MATERIAL_DOCK_ICONS.map(
+    (ic) => ({
+      path: `app/src/main/res/drawable/${getAndroidDrawableName(ic.key)}.xml`,
+      content: vectorDrawableXml(ic.pathData, iconFill, 48),
+    })
+  );
+
   const drawables: ZipFileEntry[] = [
     ...shapeDrawables,
+    ...materialDockDrawables,
     {
-      path: 'app/src/main/res/drawable/ic_dock_navigation.xml',
-      content: vectorDrawableXml(
-        'M12,2L4.5,20.29l0.71,0.71L12,18l6.79,3l0.71,-0.71z',
-        iconFill
-      ),
+      path: 'app/src/main/res/drawable/ic_bt_connected.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="${iconFill}"
+        android:pathData="M17.71,7.71L12,2h-1v7.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l5.71,-5.71L13.41,12L17.71,7.71zM13,5.83l1.88,1.88L13,9.59V5.83zM14.88,16.29L13,18.17v-3.76L14.88,16.29z" />
+</vector>
+`,
     },
     {
-      path: 'app/src/main/res/drawable/ic_dock_bluetooth.xml',
-      content: vectorDrawableXml(
-        'M17.71,7.71L12,2h-1v7.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l5.71,-5.71L13.41,12L17.71,7.71zM13,5.83l1.88,1.88L13,9.59V5.83zM14.88,16.29L13,18.17v-3.76L14.88,16.29z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_apps.xml',
-      content: vectorDrawableXml(
-        'M4,8h4V4H4v4zM10,20h4v-4h-4v4zM4,20h4v-4H4v4zM4,14h4v-4H4v4zM10,14h4v-4h-4v4zM16,4v4h4V4h-4zM10,8h4V4h-4v4zM16,14h4v-4h-4v4zM16,20h4v-4h-4v4z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_settings.xml',
-      content: vectorDrawableXml(
-        'M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_radio.xml',
-      content: vectorDrawableXml(
-        'M3.24,6.15C2.51,6.43 2,7.17 2,8v12c0,1.1 0.89,2 2,2h16c1.11,0 2,-0.9 2,-2V8c0,-1.11 -0.89,-2 -2,-2H8.3l8.26,-3.34L15.88,1L3.24,6.15zM7,20c-1.66,0 -3,-1.34 -3,-3s1.34,-3 3,-3s3,1.34 3,3S8.66,20 7,20zM20,12h-2v-2h-2v2H4V8h16V12z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_music.xml',
-      content: vectorDrawableXml(
-        'M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55c-2.21,0 -4,1.79 -4,4s1.79,4 4,4s4,-1.79 4,-4V7h4V3H12z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_video.xml',
-      content: vectorDrawableXml(
-        'M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2zM12,6c1.1,0 2,0.9 2,2s-0.9,2 -2,2s-2,-0.9 -2,-2S10.9,6 12,6zM8,12c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2s2,0.9 2,2S9.1,12 8,12zM10,18c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2s2,0.9 2,2S11.1,18 10,18zM16,12c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2s2,0.9 2,2S17.1,12 16,12zM14,18c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2s2,0.9 2,2S15.1,18 14,18z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_phone.xml',
-      content: vectorDrawableXml(
-        'M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24c1.12,0.37 2.33,0.57 3.57,0.57c0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1c-9.39,0 -17,-7.61 -17,-17c0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1c0,1.25 0.2,2.45 0.57,3.57c0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_carlink.xml',
-      content: vectorDrawableXml(
-        'M18.92,6.01C18.72,5.42 18.16,5 17.5,5h-11C5.84,5 5.29,5.42 5.08,6.01L3,12v8c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h12v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-8l-2.08,-5.99zM6.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5S5.67,13 6.5,13s1.5,0.67 1.5,1.5S7.33,16 6.5,16zM17.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5s1.5,0.67 1.5,1.5S18.33,16 17.5,16zM5,11l1.5,-4.5h11L19,11H5z',
-        iconFill
-      ),
-    },
-    {
-      path: 'app/src/main/res/drawable/ic_dock_equalizer.xml',
-      content: vectorDrawableXml(
-        'M10,20h4V4h-4v16zM4,20h4v-8H4v8zM16,9v11h4V9h-4z',
-        iconFill
-      ),
+      path: 'app/src/main/res/drawable/ic_bt_disconnected.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M17.71,7.71L12,2h-1v7.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l5.71,-5.71L13.41,12L17.71,7.71zM13,5.83l1.88,1.88L13,9.59V5.83zM14.88,16.29L13,18.17v-3.76L14.88,16.29z" />
+    <path
+        android:pathData="M4.5,4.5 L19.5,19.5 M19.5,4.5 L4.5,19.5"
+        android:strokeColor="#FF6B6B"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+</vector>
+`,
     },
     {
       path: 'app/src/main/res/drawable/ic_media_prev.xml',
-      content: vectorDrawableXml('M6,6h2v12H6zm3.5,6l8.5,6V6z', iconFill),
+      content: vectorDrawableXml('M6,6h2v12H6zm3.5,6l8.5,6V6z', iconFill, 36),
     },
     {
       path: 'app/src/main/res/drawable/ic_media_next.xml',
       content: vectorDrawableXml(
         'M6,18l8.5,-6L6,6v12zM16,6v12h2V6h-2z',
-        iconFill
+        iconFill,
+        36
       ),
     },
     {
       path: 'app/src/main/res/drawable/ic_media_pause.xml',
-      content: vectorDrawableXml('M6,19h4V5H6v14zm8,-14v14h4V5h-4z', playIconFill),
+      content: vectorDrawableXml('M6,19h4V5H6v14zm8,-14v14h4V5h-4z', playIconFill, 36),
     },
     {
       path: 'app/src/main/res/drawable/ic_media_play.xml',
-      content: vectorDrawableXml('M8,5v14l11,-7z', playIconFill),
+      content: vectorDrawableXml('M8,5v14l11,-7z', playIconFill, 36),
     },
   ];
 
-  const readmeMd = `# ${cfg.appName} (2008 Ford Fusion · UIS8581A / MCU ZA001 · 1280×720)
+  const readmeMd = `# ${cfg.appName} (UIS8581A / MCU ZA001 · 1280×720)
 
 Custom automotive Android Home Launcher built to match your **1280×720 stock cobalt-violet 3-column glass layout** while adding:
-- **2008 Ford Fusion Speedometer & CoMaps PiP** inside the left hero card (tap for CoMaps split-window, long-press for full screen)
+- **Car & Speedometer / CoMaps PiP** inside the left hero card (choose between Generic Car and Fusion in Launcher Settings; tap for CoMaps split-window, long-press for full screen)
 - **Shared Dynamic Bluetooth Music + NavRadio+ Card** on the right that automatically switches based on whichever audio source is playing
 - **BT Connected Card** in the middle that launches your head unit's Bluetooth connection app
 - **Built-in Launcher Settings** from the Settings quick shortcut (toggle km/h vs mph, switch left card mode, grant Media/NavRadio+ access, reset dock)

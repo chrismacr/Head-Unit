@@ -37,12 +37,14 @@ import {
   derivePaletteFromCoreColors,
   parseAndroidColorsXml,
   DockIconKey,
+  MATERIAL_DOCK_ICONS,
   DOCK_APP_PRESETS,
   DEFAULT_DOCK_SLOTS,
   generateAndroidLauncherProject,
 } from '../utils/androidLauncherGenerator';
 import { buildZipBlob, ZipFileEntry } from '../utils/zipBuilder';
-import fusion2008RoadImg from '../assets/images/ford_fusion_2008_highway_1797364889512.jpg';
+import genericCarRoadImg from '../assets/images/generic_car_highway_1797456057889.jpg';
+import fusionCarRoadImg from '../assets/images/ford_fusion_2008_highway_1797364889512.jpg';
 import icLauncherPng from '../assets/images/ic_launcher.png';
 
 function rgbToHexStr(r: number, g: number, b: number): string {
@@ -199,44 +201,20 @@ const DEMO_STATIONS = [
   { freq: '106.1', rds: 'KMEL FM' },
 ];
 
-const ICON_OPTIONS: { key: DockIconKey; label: string }[] = [
-  { key: 'navigation', label: 'Map' },
-  { key: 'bluetooth', label: 'BT' },
-  { key: 'apps', label: 'Apps' },
-  { key: 'settings', label: 'Settings' },
-  { key: 'radio', label: 'Radio' },
-  { key: 'music', label: 'Music' },
-  { key: 'video', label: 'Video' },
-  { key: 'carlink', label: 'ZLINK' },
-  { key: 'phone', label: 'Phone' },
-  { key: 'equalizer', label: 'DSP/EQ' },
-];
-
-function renderDockIcon(iconKey: DockIconKey, className = 'w-5 h-5') {
-  switch (iconKey) {
-    case 'navigation':
-      return <Navigation className={className} />;
-    case 'bluetooth':
-      return <Bluetooth className={className} />;
-    case 'apps':
-      return <LayoutGrid className={className} />;
-    case 'settings':
-      return <Settings className={className} />;
-    case 'radio':
-      return <Radio className={className} />;
-    case 'music':
-      return <Music className={className} />;
-    case 'video':
-      return <Film className={className} />;
-    case 'phone':
-      return <Phone className={className} />;
-    case 'carlink':
-      return <Smartphone className={className} />;
-    case 'equalizer':
-      return <Sliders className={className} />;
-    default:
-      return <LayoutGrid className={className} />;
-  }
+function renderDockIcon(iconKey: DockIconKey, className = 'w-6 h-6') {
+  const icon =
+    MATERIAL_DOCK_ICONS.find((m) => m.key === iconKey) ||
+    MATERIAL_DOCK_ICONS[3];
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d={icon.pathData} />
+    </svg>
+  );
 }
 
 export default function LauncherStudio({
@@ -251,6 +229,7 @@ export default function LauncherStudio({
     themeId: 'stock-photo-indigo',
     palette: DEFAULT_STOCK_PALETTE,
     leftCardMode: 'speedometer-road',
+    carGraphic: 'generic',
     middleCardMode: 'bt-status',
     speedUnit: 'KMH',
     comapsPackage: 'app.comaps.google',
@@ -268,6 +247,8 @@ export default function LauncherStudio({
   const [simDrawerOpen, setSimDrawerOpen] = useState<boolean>(false);
   const [simBtAppOpen, setSimBtAppOpen] = useState<boolean>(false);
   const [simSettingsOpen, setSimSettingsOpen] = useState<boolean>(false);
+  const [simIconPickerSlot, setSimIconPickerSlot] = useState<number | null>(null);
+  const [studioIconPickerSlot, setStudioIconPickerSlot] = useState<number | null>(null);
   const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
@@ -305,17 +286,29 @@ export default function LauncherStudio({
 
   const handleDownloadProjectZip = async () => {
     const entries: ZipFileEntry[] = [...projectFiles];
-    try {
-      const resp = await fetch(fusion2008RoadImg);
-      if (resp.ok) {
-        const buffer = await resp.arrayBuffer();
-        entries.push({
-          path: 'app/src/main/res/drawable-nodpi/bg_fusion_2008_road.jpg',
-          content: new Uint8Array(buffer),
-        });
+    const carArtworks = [
+      {
+        src: genericCarRoadImg,
+        path: 'app/src/main/res/drawable-nodpi/bg_car_generic_road.jpg',
+      },
+      {
+        src: fusionCarRoadImg,
+        path: 'app/src/main/res/drawable-nodpi/bg_car_fusion_road.jpg',
+      },
+    ];
+    for (const art of carArtworks) {
+      try {
+        const resp = await fetch(art.src);
+        if (resp.ok) {
+          const buffer = await resp.arrayBuffer();
+          entries.push({
+            path: art.path,
+            content: new Uint8Array(buffer),
+          });
+        }
+      } catch {
+        // Fall back to gradient drawable if image fetch fails
       }
-    } catch {
-      // Fall back to gradient drawable if image fetch fails
     }
     try {
       const iconResp = await fetch(icLauncherPng);
@@ -345,7 +338,7 @@ export default function LauncherStudio({
     const url = URL.createObjectURL(zipBlob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ZA001_1280x720_2008Fusion_Launcher.zip`;
+    a.download = `ZA001_1280x720_Car_Launcher.zip`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -658,10 +651,19 @@ export default function LauncherStudio({
             >
               {launcherCfg.leftCardMode === 'speedometer-road' ? (
                 <>
-                  {/* 2008 Ford Fusion Cobalt-Violet Highway Artwork */}
+                  {/* Highway Car Artwork (Generic Car or Fusion) */}
                   <img
-                    src={fusion2008RoadImg}
-                    alt="2008 Ford Fusion on neon blue highway"
+                    src={
+                      launcherCfg.carGraphic === 'fusion'
+                        ? fusionCarRoadImg
+                        : genericCarRoadImg
+                    }
+                    alt={
+                      launcherCfg.carGraphic === 'fusion'
+                        ? 'Fusion on neon blue highway'
+                        : 'Generic car on neon blue highway'
+                    }
+                    referrerPolicy="no-referrer"
                     className="absolute inset-0 w-full h-full object-cover object-bottom"
                   />
                   {/* Top Speedometer Readout sitting cleanly in the upper gradient sky */}
@@ -716,9 +718,21 @@ export default function LauncherStudio({
                         {launcherCfg.speedUnit === 'KMH' ? 'km/h' : 'mph'}
                       </span>
                     </div>
-                    <span className="bg-black/45 border border-white/20 rounded-lg px-2 py-0.5 text-[10px] font-mono text-white/90">
-                      CoMaps PiP
-                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLauncherCfg((prev) => ({
+                          ...prev,
+                          leftCardMode: 'speedometer-road',
+                        }));
+                      }}
+                      title="Minimize CoMaps to background and return to Car & Speed"
+                      className="inline-flex items-center gap-1.5 bg-slate-950/75 hover:bg-slate-950/90 backdrop-blur-sm border border-white/30 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer"
+                    >
+                      <Car className="w-3.5 h-3.5 shrink-0" />
+                      <span>Car &amp; Speed</span>
+                    </button>
                   </div>
                   <div className="relative z-10 p-3">
                     <div className="bg-black/45 backdrop-blur-sm border border-white/20 rounded-xl px-3 py-1.5 text-[11px]">
@@ -772,24 +786,23 @@ export default function LauncherStudio({
                       backgroundColor: `${palette.cardBg}58`,
                       borderColor: `${palette.border}44`,
                     }}
-                    className="flex-[48] rounded-2xl border backdrop-blur-md p-3 flex flex-col items-center justify-center gap-2 min-h-0 cursor-pointer hover:brightness-110 transition-all"
+                    className="flex-[48] rounded-2xl border backdrop-blur-md p-3 flex flex-col items-center justify-center gap-1.5 min-h-0 cursor-pointer hover:brightness-110 transition-all"
                   >
-                    <div className="flex items-center gap-2.5 text-white/95">
-                      <Smartphone className="w-7 h-7 sm:w-8 sm:h-8 stroke-[1.8]" />
-                      <span
-                        className={`tracking-[0.25em] text-sm font-bold ${
-                          simBtConnectedDevice ? 'text-white/85' : 'text-white/30'
+                    <div className="relative flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12">
+                      <Bluetooth
+                        className={`w-10 h-10 sm:w-12 sm:h-12 stroke-[2] transition-opacity ${
+                          simBtConnectedDevice ? 'text-white' : 'text-white/40'
                         }`}
-                      >
-                        ••••••
-                      </span>
-                      <Car className="w-7 h-7 sm:w-8 sm:h-8 stroke-[1.8]" />
+                      />
+                      {!simBtConnectedDevice && (
+                        <X
+                          className="w-11 h-11 sm:w-12 sm:h-12 text-rose-400 stroke-[2.8] absolute inset-0 m-auto drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
+                          aria-hidden="true"
+                        />
+                      )}
                     </div>
-                    <div className="flex items-center gap-2 text-lg sm:text-2xl font-bold text-white leading-tight">
-                      <Bluetooth className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
-                      <span>
-                        {simBtConnectedDevice ? 'BT Connected' : 'BT Disconnected'}
-                      </span>
+                    <div className="text-lg sm:text-2xl font-bold text-white leading-tight text-center">
+                      {simBtConnectedDevice ? 'BT Connected' : 'BT Disconnected'}
                     </div>
                   </button>
                 </div>
@@ -1020,24 +1033,24 @@ export default function LauncherStudio({
             </div>
           </div>
 
-          {/* BOTTOM 7-ICON-ONLY DOCK BAR (Exact Match to Stock Photo!) */}
+          {/* BOTTOM 7-ICON-ONLY DOCK BAR (Taller bar & larger Material Icons) */}
           <div
             style={{
               backgroundColor: `${palette.dockBg}80`,
               borderColor: `${palette.border}33`,
             }}
-            className="relative z-10 h-12 sm:h-14 border-t px-4 sm:px-8 flex items-center justify-around shrink-0"
+            className="relative z-10 h-14 sm:h-[72px] border-t px-4 sm:px-6 flex items-center justify-around shrink-0"
           >
             {launcherCfg.dockSlots.map((slot) => (
               <button
                 key={slot.slotIndex}
                 type="button"
-                title={`${slot.label} (${slot.packageName}) — Long-press on unit to swap`}
+                title={`${slot.label} (${slot.packageName}) — Long-press on unit to change app or Material icon`}
                 aria-label={slot.label}
                 onClick={() => handleDockPreviewClick(slot.slotIndex)}
-                className="flex-1 h-full flex items-center justify-center text-white/90 hover:text-white hover:scale-110 transition-all cursor-pointer"
+                className="flex-1 h-full flex items-center justify-center text-white/95 hover:text-white hover:scale-110 transition-all cursor-pointer"
               >
-                {renderDockIcon(slot.iconKey, 'w-5 h-5 sm:w-6 sm:h-6 stroke-[1.7]')}
+                {renderDockIcon(slot.iconKey, 'w-7 h-7 sm:w-9 sm:h-9')}
               </button>
             ))}
           </div>
@@ -1268,7 +1281,7 @@ export default function LauncherStudio({
                             : 'bg-white/10 text-white/85 hover:bg-white/20'
                         }`}
                       >
-                        2008 Fusion
+                        Car &amp; Speed
                       </button>
                       <button
                         type="button"
@@ -1287,6 +1300,63 @@ export default function LauncherStudio({
                         CoMaps PiP
                       </button>
                     </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-mono text-white/70">
+                      CAR GRAPHIC
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLauncherCfg((prev) => ({
+                            ...prev,
+                            carGraphic: 'generic',
+                          }))
+                        }
+                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          launcherCfg.carGraphic !== 'fusion'
+                            ? 'bg-white text-indigo-950'
+                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                        }`}
+                      >
+                        Generic Car
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLauncherCfg((prev) => ({
+                            ...prev,
+                            carGraphic: 'fusion',
+                          }))
+                        }
+                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          launcherCfg.carGraphic === 'fusion'
+                            ? 'bg-white text-indigo-950'
+                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                        }`}
+                      >
+                        Fusion
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-mono text-white/70">
+                      BOTTOM DOCK ICONS
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimSettingsOpen(false);
+                        setSimIconPickerSlot(0);
+                      }}
+                      className="w-full py-1.5 px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>Change Dock Icons (Material Icons)</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1354,6 +1424,75 @@ export default function LauncherStudio({
               </div>
             </div>
           )}
+
+          {/* Interactive Material Icon Picker Overlay inside 1280x720 Preview */}
+          {simIconPickerSlot !== null && (
+            <div
+              style={{ backgroundColor: `${palette.background}F4` }}
+              className="absolute inset-0 z-20 p-4 sm:p-5 flex flex-col gap-3 backdrop-blur-md"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-white">
+                  <LayoutGrid className="w-4 h-4 text-sky-300" />
+                  <span className="text-sm font-bold font-display">
+                    Material Icons — Dock Slot #{simIconPickerSlot + 1}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSimIconPickerSlot(null)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-950 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Done</span>
+                </button>
+              </div>
+
+              {/* Slot Selector Strip */}
+              <div className="grid grid-cols-7 gap-1.5">
+                {launcherCfg.dockSlots.map((slot) => (
+                  <button
+                    key={slot.slotIndex}
+                    type="button"
+                    onClick={() => setSimIconPickerSlot(slot.slotIndex)}
+                    className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg border transition-colors cursor-pointer ${
+                      simIconPickerSlot === slot.slotIndex
+                        ? 'bg-white text-indigo-950 border-white font-bold'
+                        : 'bg-white/10 text-white/85 border-white/15 hover:bg-white/20'
+                    }`}
+                  >
+                    {renderDockIcon(slot.iconKey, 'w-5 h-5')}
+                    <span className="text-[10px] font-mono">#{slot.slotIndex + 1}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* 24 Material Icons Grid */}
+              <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5 flex-1 overflow-y-auto min-h-0 pr-0.5">
+                {MATERIAL_DOCK_ICONS.map((icon) => {
+                  const activeKey = launcherCfg.dockSlots[simIconPickerSlot]?.iconKey;
+                  const isSelected = activeKey === icon.key;
+                  return (
+                    <button
+                      key={icon.key}
+                      type="button"
+                      onClick={() => handleDockIconChange(simIconPickerSlot, icon.key)}
+                      className={`flex flex-col items-center justify-center gap-1 p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-white text-indigo-950 border-white font-bold'
+                          : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                      }`}
+                    >
+                      {renderDockIcon(icon.key, 'w-5 h-5 sm:w-6 sm:h-6')}
+                      <span className="text-[9px] sm:text-[10px] truncate max-w-full">
+                        {icon.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1392,16 +1531,26 @@ export default function LauncherStudio({
                 <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400">
                   #{slot.slotIndex + 1}
                 </span>
-                <div
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStudioIconPickerSlot((curr) =>
+                      curr === slot.slotIndex ? null : slot.slotIndex
+                    )
+                  }
+                  title="Pick a Material Icon for this dock slot"
                   style={{
                     backgroundColor: palette.dockBg,
-                    borderColor: `${palette.border}66`,
+                    borderColor:
+                      studioIconPickerSlot === slot.slotIndex
+                        ? palette.accent
+                        : `${palette.border}66`,
                     color: palette.textPrimary,
                   }}
-                  className="w-8 h-8 rounded-lg border flex items-center justify-center"
+                  className="w-9 h-9 rounded-lg border flex items-center justify-center hover:brightness-125 transition-all cursor-pointer"
                 >
-                  {renderDockIcon(slot.iconKey, 'w-4 h-4')}
-                </div>
+                  {renderDockIcon(slot.iconKey, 'w-5 h-5')}
+                </button>
               </div>
 
               <div className="space-y-1">
@@ -1451,33 +1600,77 @@ export default function LauncherStudio({
               )}
 
               <div className="space-y-1">
-                <label
-                  htmlFor={`dock-icon-${slot.slotIndex}`}
-                  className="block text-[10px] font-medium text-slate-600 dark:text-slate-400"
-                >
-                  Icon
-                </label>
-                <select
-                  id={`dock-icon-${slot.slotIndex}`}
-                  value={slot.iconKey}
-                  onChange={(e) =>
-                    handleDockIconChange(
-                      slot.slotIndex,
-                      e.target.value as DockIconKey
+                <span className="block text-[10px] font-medium text-slate-600 dark:text-slate-400">
+                  Material Icon
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStudioIconPickerSlot((curr) =>
+                      curr === slot.slotIndex ? null : slot.slotIndex
                     )
                   }
-                  className="w-full px-1.5 py-1 text-[11px] rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:border-sky-500 focus:outline-none"
+                  className={`w-full px-2 py-1 text-[11px] rounded-md border flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
+                    studioIconPickerSlot === slot.slotIndex
+                      ? 'bg-sky-500/15 border-sky-500 text-sky-600 dark:text-sky-300 font-semibold'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
                 >
-                  {ICON_OPTIONS.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  <span className="truncate">
+                    {MATERIAL_DOCK_ICONS.find((m) => m.key === slot.iconKey)?.label ||
+                      'Icon'}
+                  </span>
+                  {renderDockIcon(slot.iconKey, 'w-3.5 h-3.5 shrink-0')}
+                </button>
               </div>
             </div>
           ))}
         </div>
+
+        {/* Visual Material Icons Picker Drawer for the Selected Dock Slot */}
+        {studioIconPickerSlot !== null && (
+          <div className="p-3.5 rounded-xl border border-sky-500/40 bg-slate-50 dark:bg-slate-950/80 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                Choose Material Icon for Dock Slot #{studioIconPickerSlot + 1}
+              </div>
+              <button
+                type="button"
+                onClick={() => setStudioIconPickerSlot(null)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Close</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-2">
+              {MATERIAL_DOCK_ICONS.map((icon) => {
+                const isSelected =
+                  launcherCfg.dockSlots[studioIconPickerSlot]?.iconKey === icon.key;
+                return (
+                  <button
+                    key={icon.key}
+                    type="button"
+                    onClick={() => {
+                      handleDockIconChange(studioIconPickerSlot, icon.key);
+                      setStudioIconPickerSlot(null);
+                    }}
+                    className={`flex flex-col items-center justify-center gap-1 p-2 rounded-lg border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-sky-500 text-slate-950 border-sky-400 font-semibold'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-sky-400'
+                    }`}
+                  >
+                    {renderDockIcon(icon.key, 'w-5 h-5')}
+                    <span className="text-[10px] truncate max-w-full">
+                      {icon.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Customizer Controls Grid */}
@@ -1626,27 +1819,58 @@ export default function LauncherStudio({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Speedometer Unit
-            </label>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
-              {(['KMH', 'MPH'] as const).map((unit) => (
-                <button
-                  key={unit}
-                  type="button"
-                  onClick={() =>
-                    setLauncherCfg((prev) => ({ ...prev, speedUnit: unit }))
-                  }
-                  className={`py-1.5 text-xs font-mono font-semibold rounded-md cursor-pointer ${
-                    launcherCfg.speedUnit === unit
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  {unit === 'KMH' ? 'km/h' : 'mph'}
-                </button>
-              ))}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Speedometer Unit
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+                {(['KMH', 'MPH'] as const).map((unit) => (
+                  <button
+                    key={unit}
+                    type="button"
+                    onClick={() =>
+                      setLauncherCfg((prev) => ({ ...prev, speedUnit: unit }))
+                    }
+                    className={`py-1.5 text-xs font-mono font-semibold rounded-md cursor-pointer ${
+                      launcherCfg.speedUnit === unit
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {unit === 'KMH' ? 'km/h' : 'mph'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Car Graphic
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+                {(
+                  [
+                    { id: 'generic', label: 'Generic Car' },
+                    { id: 'fusion', label: 'Fusion' },
+                  ] as const
+                ).map((car) => (
+                  <button
+                    key={car.id}
+                    type="button"
+                    onClick={() =>
+                      setLauncherCfg((prev) => ({ ...prev, carGraphic: car.id }))
+                    }
+                    className={`py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                      (launcherCfg.carGraphic || 'generic') === car.id
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {car.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
