@@ -92,7 +92,8 @@ jobs:
           keytool -list -keystore app/za001-launcher.p12 -storetype PKCS12 -storepass za001fusion
           gradle assembleRelease --stacktrace \
             -PversionCode=${{ steps.version.outputs.version_code }} \
-            -PversionName=${{ steps.version.outputs.version_name }}
+            -PversionName=${{ steps.version.outputs.version_name }} \
+            -PgithubRepo=${{ github.repository }}
 
       - name: Package Versioned APK & SHA-256 Checksum
         shell: bash

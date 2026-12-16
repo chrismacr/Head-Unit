@@ -268,6 +268,7 @@ export default function LauncherStudio({
   const [simDrawerOpen, setSimDrawerOpen] = useState<boolean>(false);
   const [simBtAppOpen, setSimBtAppOpen] = useState<boolean>(false);
   const [simSettingsOpen, setSimSettingsOpen] = useState<boolean>(false);
+  const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
   const [showColorsXmlInput, setShowColorsXmlInput] = useState<boolean>(false);
@@ -743,21 +744,21 @@ export default function LauncherStudio({
                       backgroundColor: `${palette.cardBg}58`,
                       borderColor: `${palette.border}44`,
                     }}
-                    className="flex-[44] rounded-2xl border backdrop-blur-md px-3 py-3 sm:py-3.5 flex flex-col items-center justify-between min-h-0"
+                    className="flex-[52] rounded-2xl border backdrop-blur-md px-3 py-2 sm:py-2.5 flex flex-col items-center justify-center gap-1.5 min-h-0"
                   >
-                    <div className="flex items-baseline gap-1.5 mt-0.5 text-[16px]">
-                      <span className="text-[35px] font-semibold tabular-nums tracking-tight text-white leading-none">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-[42px] sm:text-[52px] font-bold tabular-nums tracking-tight text-white leading-none">
                         01:13
                       </span>
-                      <span className="text-[18px] font-medium text-white/85">
+                      <span className="text-[20px] sm:text-[24px] font-semibold text-white/90 leading-none">
                         PM
                       </span>
                     </div>
-                    <div className="flex flex-col items-center justify-center text-center gap-0.5 mt-2">
-                      <span className="tabular-nums text-[18px] font-medium text-white/95 leading-tight">
+                    <div className="flex flex-col items-center justify-center text-center gap-0.5">
+                      <span className="tabular-nums text-[19px] sm:text-[23px] font-semibold text-white leading-tight">
                         15 December 2026
                       </span>
-                      <span className="text-[18px] font-medium text-white/80 leading-tight">
+                      <span className="text-[17px] sm:text-[21px] font-medium text-white/85 leading-tight">
                         Tuesday
                       </span>
                     </div>
@@ -771,21 +772,21 @@ export default function LauncherStudio({
                       backgroundColor: `${palette.cardBg}58`,
                       borderColor: `${palette.border}44`,
                     }}
-                    className="flex-[56] rounded-2xl border backdrop-blur-md p-3 flex flex-col items-center justify-center gap-2 min-h-0 cursor-pointer hover:brightness-110 transition-all"
+                    className="flex-[48] rounded-2xl border backdrop-blur-md p-3 flex flex-col items-center justify-center gap-2 min-h-0 cursor-pointer hover:brightness-110 transition-all"
                   >
-                    <div className="flex items-center gap-2 text-white/95">
-                      <Smartphone className="w-6 h-6 sm:w-7 sm:h-7 stroke-[1.7]" />
+                    <div className="flex items-center gap-2.5 text-white/95">
+                      <Smartphone className="w-7 h-7 sm:w-8 sm:h-8 stroke-[1.8]" />
                       <span
-                        className={`tracking-[0.25em] text-xs font-bold ${
-                          simBtConnectedDevice ? 'text-white/80' : 'text-white/30'
+                        className={`tracking-[0.25em] text-sm font-bold ${
+                          simBtConnectedDevice ? 'text-white/85' : 'text-white/30'
                         }`}
                       >
                         ••••••
                       </span>
-                      <Car className="w-6 h-6 sm:w-7 sm:h-7 stroke-[1.7]" />
+                      <Car className="w-7 h-7 sm:w-8 sm:h-8 stroke-[1.8]" />
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-white/90">
-                      <Bluetooth className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-2 text-lg sm:text-2xl font-bold text-white leading-tight">
+                      <Bluetooth className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
                       <span>
                         {simBtConnectedDevice ? 'BT Connected' : 'BT Disconnected'}
                       </span>
@@ -823,16 +824,16 @@ export default function LauncherStudio({
                         )
                       }
                       title="Auto-switches with playback. Click to preview Bluetooth Music or NavRadio+"
-                      className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-medium text-white/90 hover:text-white bg-white/12 hover:bg-white/20 px-2 py-0.5 rounded-md transition-colors shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 text-sm sm:text-base font-semibold text-white hover:text-white bg-white/14 hover:bg-white/22 px-2.5 py-1 rounded-lg transition-colors shrink-0 cursor-pointer"
                     >
                       {simMediaSource === 'navradio' ? (
                         <>
-                          <Radio className="w-3.5 h-3.5 shrink-0" />
+                          <Radio className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                           <span>NavRadio+</span>
                         </>
                       ) : (
                         <>
-                          <Bluetooth className="w-3.5 h-3.5 shrink-0" />
+                          <Bluetooth className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                           <span>BT Music</span>
                         </>
                       )}
@@ -842,27 +843,27 @@ export default function LauncherStudio({
                   {/* Center Readout: Bluetooth Track Info OR NavRadio+ Frequency, RDS & Presets */}
                   {simMediaSource === 'bluetooth' ? (
                     <div className="relative z-10 text-center px-1 my-1">
-                      <div className="text-sm sm:text-base font-semibold text-white truncate">
+                      <div className="text-xl sm:text-3xl font-bold text-white leading-tight line-clamp-2">
                         {currentTrack.title}
                       </div>
-                      <div className="text-[11px] sm:text-xs text-white/80 truncate mt-0.5">
+                      <div className="text-base sm:text-xl font-medium text-white/90 truncate mt-1">
                         {currentTrack.artist}
                       </div>
                     </div>
                   ) : (
-                    <div className="relative z-10 text-center px-1 space-y-1.5 my-0.5">
+                    <div className="relative z-10 text-center px-1 space-y-2 my-0.5">
                       <div>
-                        <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-white leading-tight">
+                        <div className="text-2xl sm:text-4xl font-bold font-mono tabular-nums text-white leading-tight">
                           {currentStation.freq}{' '}
-                          <span className="text-[11px] font-normal text-white/80">
+                          <span className="text-sm sm:text-lg font-medium text-white/85">
                             MHz
                           </span>
                         </div>
-                        <div className="text-[11px] sm:text-xs text-white/85 truncate">
+                        <div className="text-base sm:text-lg font-medium text-white/90 truncate mt-0.5">
                           {currentStation.rds}
                         </div>
                       </div>
-                      <div className="grid grid-cols-4 gap-1">
+                      <div className="grid grid-cols-4 gap-1.5">
                         {DEMO_STATIONS.map((st, idx) => (
                           <button
                             key={st.freq}
@@ -871,10 +872,10 @@ export default function LauncherStudio({
                               setSimStationIdx(idx);
                               setSimPlaying(true);
                             }}
-                            className={`text-center py-0.5 rounded text-[10px] font-mono transition-colors cursor-pointer ${
+                            className={`text-center py-1 rounded text-xs sm:text-sm font-mono transition-colors cursor-pointer ${
                               simStationIdx === idx
                                 ? 'bg-white text-indigo-950 font-bold'
-                                : 'bg-white/15 text-white/85 hover:bg-white/25'
+                                : 'bg-white/15 text-white/90 font-medium hover:bg-white/25'
                             }`}
                           >
                             {st.freq}
@@ -1321,8 +1322,33 @@ export default function LauncherStudio({
                       </button>
                     ))}
                   </div>
-                  <div className="text-[10px] text-white/70 pt-1 border-t border-white/15">
-                    On the head unit, also grants Media/NavRadio+ access, default home launcher, and dock reset.
+                  <div className="pt-2 border-t border-white/15 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-white/70">
+                      <span>GITHUB OTA UPDATE</span>
+                      <span>v1.0.0</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (simUpdateStatus === 'idle' || simUpdateStatus === 'ready') {
+                          setSimUpdateStatus('checking');
+                          setTimeout(() => setSimUpdateStatus('available'), 600);
+                        } else if (simUpdateStatus === 'available') {
+                          setSimUpdateStatus('downloading');
+                          setTimeout(() => setSimUpdateStatus('ready'), 800);
+                        }
+                      }}
+                      className="w-full py-1.5 px-3 rounded-lg bg-white text-indigo-950 font-semibold text-xs hover:bg-white/90 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        {simUpdateStatus === 'idle' && 'Check GitHub for Update'}
+                        {simUpdateStatus === 'checking' && 'Checking GitHub Releases...'}
+                        {simUpdateStatus === 'available' && 'Update v1.0.2 Found — Download & Install'}
+                        {simUpdateStatus === 'downloading' && 'Downloading APK (100%)...'}
+                        {simUpdateStatus === 'ready' && 'Installer Ready — Tap to Check Again'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               </div>

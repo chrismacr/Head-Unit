@@ -244,6 +244,7 @@ export interface LauncherProjectConfig {
   radioPackage: RadioPackage;
   enableAlbumArtLookup: boolean;
   includeHcnReceptionPermission: boolean;
+  githubRepo?: string;
   dockSlots: DockSlotConfig[];
 }
 
@@ -653,6 +654,7 @@ jobs:
           gradle assembleRelease --stacktrace
           -PversionCode=\${{ steps.version.outputs.version_code }}
           -PversionName=\${{ steps.version.outputs.version_name }}
+          -PgithubRepo=\${{ github.repository }}
 
       - name: Package Versioned APK & SHA-256 Checksum
         shell: bash
@@ -735,6 +737,10 @@ android {
         versionName = (project.findProperty("versionName") as String?)
             ?: System.getenv("VERSION_NAME")
             ?: "1.0.0"
+        val githubRepoValue = (project.findProperty("githubRepo") as String?)
+            ?: System.getenv("GITHUB_REPOSITORY")
+            ?: "${(cfg.githubRepo || '').replace(/"/g, '')}"
+        resValue("string", "github_repo", githubRepoValue)
     }
 
     val launcherKeystore = file("za001-launcher.p12")
@@ -802,6 +808,7 @@ dependencies {
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     ${
       cfg.includeHcnReceptionPermission
         ? `<uses-permission android:name="media.permission.ACCESS_RECEPTION_SERVICE" />`
@@ -850,8 +857,222 @@ ${queryPackages.map((p) => `        <package android:name="${p}" />`).join('\n')
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${cfg.packageId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
     </application>
 </manifest>
+`;
+
+  const updateFilePathsXml = `<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="updates" path="updates/" />
+    <external-cache-path name="ext_updates" path="updates/" />
+</paths>
+`;
+
+  const launcherUpdaterKt = `package ${cfg.packageId}
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class ReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val apkUrl: String,
+    val apkName: String,
+    val releaseNotes: String
+)
+
+object LauncherUpdater {
+
+    fun normalizeRepo(raw: String): String {
+        return raw.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removeSuffix(".git")
+            .trim('/')
+    }
+
+    fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {
+        val rParts = remoteVersion.trim().removePrefix("v").split('.').map {
+            it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() ?: 0
+        }
+        val cParts = currentVersion.trim().removePrefix("v").split('.').map {
+            it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() ?: 0
+        }
+        val maxLen = maxOf(rParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val r = rParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        return false
+    }
+
+    suspend fun fetchLatestRelease(repoInput: String): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
+        try {
+            val repo = normalizeRepo(repoInput)
+            if (!repo.contains('/')) {
+                return@withContext Result.failure(IllegalArgumentException("Use format: username/repository"))
+            }
+            val apiUrl = "https://api.github.com/repos/\$repo/releases/latest"
+            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "ZA001CarLauncher-Updater")
+            }
+            val code = conn.responseCode
+            if (code == 404) {
+                return@withContext Result.failure(Exception("No published GitHub release found for \$repo."))
+            }
+            if (code != 200) {
+                return@withContext Result.failure(Exception("GitHub returned HTTP \$code."))
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            val tagName = json.optString("tag_name", "").ifBlank { "v1.0.0" }
+            val versionName = tagName.removePrefix("v")
+            val notes = json.optString("body", "").take(400)
+            val assets = json.optJSONArray("assets")
+            var apkUrl = ""
+            var apkName = "launcher-update.apk"
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(i)
+                    val name = asset.optString("name", "")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url", "")
+                        apkName = name
+                        break
+                    }
+                }
+            }
+            if (apkUrl.isBlank()) {
+                return@withContext Result.failure(Exception("Latest release \$tagName has no .apk asset attached."))
+            }
+            Result.success(ReleaseInfo(tagName, versionName, apkUrl, apkName, notes))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (Int) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        try {
+            var currentUrl = downloadUrl
+            var conn: HttpURLConnection? = null
+            var redirects = 0
+            while (redirects < 6) {
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    setRequestProperty("User-Agent", "ZA001CarLauncher-Updater")
+                }
+                val status = c.responseCode
+                if (status in 301..308) {
+                    val loc = c.getHeaderField("Location") ?: break
+                    c.disconnect()
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    redirects++
+                } else {
+                    conn = c
+                    break
+                }
+            }
+            val activeConn = conn ?: return@withContext Result.failure(Exception("Too many redirects while downloading APK."))
+            if (activeConn.responseCode != 200) {
+                return@withContext Result.failure(Exception("Download failed (HTTP \${activeConn.responseCode})."))
+            }
+
+            val totalBytes = activeConn.contentLengthLong
+            val dir = File(context.externalCacheDir ?: context.cacheDir, "updates").apply { mkdirs() }
+            val outFile = File(dir, "launcher-update.apk")
+            if (outFile.exists()) outFile.delete()
+
+            activeConn.inputStream.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    val buf = ByteArray(16384)
+                    var downloaded = 0L
+                    var lastPct = -1
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read == -1) break
+                        output.write(buf, 0, read)
+                        downloaded += read
+                        if (totalBytes > 0) {
+                            val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
+                            }
+                        }
+                    }
+                    output.flush()
+                }
+            }
+            onProgress(100)
+            Result.success(outFile)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun installApk(activity: Activity, apkFile: File): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !activity.packageManager.canRequestPackageInstalls()
+        ) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:\${activity.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                activity.startActivity(permIntent)
+            } catch (_: Exception) {
+            }
+            return false
+        }
+
+        val apkUri = FileProvider.getUriForFile(
+            activity,
+            "\${activity.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(installIntent)
+        return true
+    }
+}
 `;
 
   const albumArtFetcherKt = `package ${cfg.packageId}
@@ -1124,6 +1345,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -1176,6 +1398,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_SHORTCUT_PREFIX = "quick_shortcut_pkg_"
         private const val KEY_USE_MPH = "launcher_use_mph"
         private const val KEY_SHOW_MAP = "launcher_show_map"
+        private const val KEY_GITHUB_REPO = "launcher_github_repo"
         private const val DRAWER_SENTINEL = "__APP_DRAWER__"
         private const val LAUNCHER_SETTINGS_SENTINEL = "__LAUNCHER_SETTINGS__"
         private const val BT_MUSIC_SENTINEL = "__BT_MUSIC__"
@@ -1378,9 +1601,28 @@ ${kotlinDockDefaults}
         }
     }
 
+    private fun getInstalledVersionName(): String {
+        return try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
+        }
+    }
+
+    private fun getConfiguredGithubRepo(): String {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_GITHUB_REPO, "")?.trim().orEmpty()
+        if (saved.isNotEmpty()) return saved
+        return getString(R.string.github_repo).trim()
+    }
+
     private fun showLauncherSettingsDialog() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val currentVer = getInstalledVersionName()
+        val currentRepo = getConfiguredGithubRepo()
         val items = arrayOf(
+            "Check GitHub for Update (Current: v\$currentVer)",
+            "GitHub Update Repo: \${if (currentRepo.isNotBlank()) currentRepo else "Tap to set owner/repo"}",
             "Speed Unit: \${if (useMph) "mph (tap to switch to km/h)" else "km/h (tap to switch to mph)"}",
             "Left Card: \${if (showMapCard) "CoMaps Live Map (tap for 2008 Fusion)" else "2008 Fusion (tap for CoMaps Map)"}",
             "Media & NavRadio+ Access (Notification Listener)",
@@ -1392,30 +1634,32 @@ ${kotlinDockDefaults}
             .setTitle("Launcher Settings")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> checkForGithubUpdate()
+                    1 -> promptForGithubRepo(runCheckAfter = false)
+                    2 -> {
                         useMph = !useMph
                         prefs.edit().putBoolean(KEY_USE_MPH, useMph).apply()
                         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
                         lastLocation?.let { onLocationChanged(it) }
                     }
-                    1 -> {
+                    3 -> {
                         showMapCard = !showMapCard
                         prefs.edit().putBoolean(KEY_SHOW_MAP, showMapCard).apply()
                         mapView.visibility = if (showMapCard) View.VISIBLE else View.GONE
                     }
-                    2 -> {
+                    4 -> {
                         try {
                             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         } catch (_: Exception) {
                         }
                     }
-                    3 -> {
+                    5 -> {
                         try {
                             startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                         } catch (_: Exception) {
                         }
                     }
-                    4 -> {
+                    6 -> {
                         val editor = prefs.edit()
                         for (i in 0..6) editor.remove("\$KEY_DOCK_PREFIX\$i")
                         for (i in 0..3) editor.remove("\$KEY_SHORTCUT_PREFIX\$i")
@@ -1423,7 +1667,7 @@ ${kotlinDockDefaults}
                         setupQuickShortcuts()
                         setupCustomizableDock()
                     }
-                    5 -> {
+                    7 -> {
                         val carSettings = packageManager.getLaunchIntentForPackage("com.hcn.autosetting")
                         if (carSettings != null) {
                             startActivity(carSettings)
@@ -1435,6 +1679,114 @@ ${kotlinDockDefaults}
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun promptForGithubRepo(runCheckAfter: Boolean) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val input = EditText(this).apply {
+            hint = "username/repository"
+            setText(getConfiguredGithubRepo())
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("GitHub Repository")
+            .setMessage("Enter your GitHub repository (owner/repo) that publishes launcher APK releases:")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val cleaned = LauncherUpdater.normalizeRepo(input.text.toString())
+                prefs.edit().putString(KEY_GITHUB_REPO, cleaned).apply()
+                if (runCheckAfter && cleaned.isNotBlank()) {
+                    checkForGithubUpdate()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun checkForGithubUpdate() {
+        val repo = getConfiguredGithubRepo()
+        if (repo.isBlank()) {
+            promptForGithubRepo(runCheckAfter = true)
+            return
+        }
+        val currentVer = getInstalledVersionName()
+        val checkingDialog = AlertDialog.Builder(this)
+            .setTitle("Checking GitHub...")
+            .setMessage("Checking \$repo for a newer launcher APK...")
+            .setCancelable(false)
+            .show()
+
+        uiScope.launch {
+            val result = LauncherUpdater.fetchLatestRelease(repo)
+            checkingDialog.dismiss()
+            result.onSuccess { release ->
+                val hasUpdate = LauncherUpdater.isNewerVersion(release.versionName, currentVer)
+                if (hasUpdate) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Update Available: \${release.tagName}")
+                        .setMessage("Installed: v\$currentVer\\nLatest: \${release.tagName}\\n\\n\${release.apkName}")
+                        .setPositiveButton("Download & Install") { _, _ ->
+                            downloadAndInstallUpdate(release)
+                        }
+                        .setNegativeButton("Later", null)
+                        .show()
+                } else {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Launcher Is Up to Date")
+                        .setMessage("Installed: v\$currentVer\\nLatest on GitHub: \${release.tagName}")
+                        .setPositiveButton("OK", null)
+                        .setNeutralButton("Reinstall \${release.tagName}") { _, _ ->
+                            downloadAndInstallUpdate(release)
+                        }
+                        .show()
+                }
+            }.onFailure { err ->
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Update Check Failed")
+                    .setMessage(err.message ?: "Could not reach GitHub.")
+                    .setPositiveButton("OK", null)
+                    .setNeutralButton("Change Repo") { _, _ ->
+                        promptForGithubRepo(runCheckAfter = true)
+                    }
+                    .show()
+            }
+        }
+    }
+
+    private fun downloadAndInstallUpdate(release: ReleaseInfo) {
+        val progressDialog = AlertDialog.Builder(this)
+            .setTitle("Downloading \${release.tagName}")
+            .setMessage("Downloading \${release.apkName} (0%)...")
+            .setCancelable(false)
+            .show()
+
+        uiScope.launch {
+            val result = LauncherUpdater.downloadApk(applicationContext, release.apkUrl) { pct ->
+                runOnUiThread {
+                    progressDialog.setMessage("Downloading \${release.apkName} (\$pct%)...")
+                }
+            }
+            progressDialog.dismiss()
+            result.onSuccess { apkFile ->
+                val started = LauncherUpdater.installApk(this@MainActivity, apkFile)
+                if (!started) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Allow App Installs")
+                        .setMessage("Enable 'Allow from this source' for ZA001 Car Launcher, then press Back and tap Install Now.")
+                        .setPositiveButton("Install Now") { _, _ ->
+                            LauncherUpdater.installApk(this@MainActivity, apkFile)
+                        }
+                        .setNegativeButton("Close", null)
+                        .show()
+                }
+            }.onFailure { err ->
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Download Failed")
+                    .setMessage(err.message ?: "Failed to download APK.")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
     }
 
     private fun bindQuickShortcutVisual(idx: Int, pkg: String) {
@@ -2038,11 +2390,12 @@ ${kotlinDockDefaults}
                             android:layout_width="match_parent"
                             android:layout_height="0dp"
                             android:layout_marginBottom="12dp"
-                            android:layout_weight="44"
+                            android:layout_weight="52"
                             android:background="@drawable/bg_glass_card"
                             android:gravity="center"
                             android:orientation="vertical"
-                            android:padding="14dp">
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp">
 
                             <LinearLayout
                                 android:layout_width="wrap_content"
@@ -2054,9 +2407,11 @@ ${kotlinDockDefaults}
                                     android:id="@+id/txtClockTime"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
                                     android:text="01:13"
                                     android:textColor="@color/launcher_text_primary"
-                                    android:textSize="36sp"
+                                    android:textSize="54sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -2064,37 +2419,47 @@ ${kotlinDockDefaults}
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="6dp"
-                                    android:layout_marginBottom="4dp"
+                                    android:layout_marginBottom="5dp"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
                                     android:text="PM"
                                     android:textColor="@color/launcher_text_secondary"
-                                    android:textSize="14sp" />
+                                    android:textSize="22sp"
+                                    android:textStyle="bold" />
                             </LinearLayout>
 
                             <LinearLayout
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
+                                android:layout_marginTop="6dp"
                                 android:gravity="center_horizontal"
                                 android:orientation="vertical">
 
                                 <TextView
                                     android:id="@+id/txtClockDate"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
+                                    android:ellipsize="end"
                                     android:gravity="center"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
                                     android:text="15 December 2026"
                                     android:textColor="@color/launcher_text_primary"
-                                    android:textSize="16sp" />
+                                    android:textSize="24sp"
+                                    android:textStyle="bold" />
 
                                 <TextView
                                     android:id="@+id/txtClockWeekday"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
+                                    android:layout_marginTop="3dp"
+                                    android:ellipsize="end"
                                     android:gravity="center"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
                                     android:text="Tuesday"
                                     android:textColor="@color/launcher_text_secondary"
-                                    android:textSize="14sp" />
+                                    android:textSize="21sp" />
                             </LinearLayout>
                         </LinearLayout>
 
@@ -2103,7 +2468,7 @@ ${kotlinDockDefaults}
                             android:id="@+id/middleStatusCard"
                             android:layout_width="match_parent"
                             android:layout_height="0dp"
-                            android:layout_weight="56"
+                            android:layout_weight="48"
                             android:background="@drawable/bg_glass_card"
                             android:padding="12dp">
 
@@ -2121,18 +2486,20 @@ ${kotlinDockDefaults}
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
+                                        android:gravity="center"
                                         android:text="BT Connected"
                                         android:textColor="@color/launcher_text_primary"
-                                        android:textSize="15sp"
+                                        android:textSize="26sp"
                                         android:textStyle="bold" />
 
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginTop="4dp"
+                                        android:layout_marginTop="6dp"
+                                        android:gravity="center"
                                         android:text="Tap for Bluetooth"
                                         android:textColor="@color/launcher_text_secondary"
-                                        android:textSize="11sp" />
+                                        android:textSize="17sp" />
                                 </LinearLayout>
                             </FrameLayout>
                         </FrameLayout>
@@ -2158,12 +2525,12 @@ ${kotlinDockDefaults}
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
                             android:paddingHorizontal="6dp"
-                            android:paddingVertical="3dp">
+                            android:paddingVertical="4dp">
 
                             <ImageView
                                 android:id="@+id/imgMediaSourceIcon"
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
                                 android:contentDescription="Active Audio Source"
                                 android:src="@drawable/ic_dock_bluetooth" />
 
@@ -2171,10 +2538,10 @@ ${kotlinDockDefaults}
                                 android:id="@+id/txtMediaSourceBadge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
+                                android:layout_marginStart="8dp"
                                 android:text="BT Music"
                                 android:textColor="@color/launcher_text_primary"
-                                android:textSize="12sp"
+                                android:textSize="18sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -2189,23 +2556,23 @@ ${kotlinDockDefaults}
                             android:layout_height="wrap_content"
                             android:ellipsize="end"
                             android:gravity="center"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:text="Hyperventilating"
                             android:textColor="@color/launcher_text_primary"
-                            android:textSize="18sp"
+                            android:textSize="32sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/txtTrackArtist"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="6dp"
                             android:ellipsize="end"
                             android:gravity="center"
                             android:maxLines="1"
                             android:text="Voyager"
                             android:textColor="@color/launcher_text_secondary"
-                            android:textSize="13sp" />
+                            android:textSize="22sp" />
 
                         <View
                             android:layout_width="match_parent"
@@ -2686,6 +3053,14 @@ Custom automotive Android Home Launcher built to match your **1280×720 stock co
     {
       path: `app/src/main/java/${pkgPath}/AlbumArtFetcher.kt`,
       content: albumArtFetcherKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/LauncherUpdater.kt`,
+      content: launcherUpdaterKt,
+    },
+    {
+      path: 'app/src/main/res/xml/update_file_paths.xml',
+      content: updateFilePathsXml,
     },
     {
       path: 'app/src/main/res/layout/activity_main.xml',
