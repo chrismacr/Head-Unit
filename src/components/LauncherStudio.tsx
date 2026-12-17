@@ -1106,7 +1106,7 @@ export default function LauncherStudio({
                   )}
 
                   {/* Bottom Media Transport Row (Controls Active Source: BT Track or NavRadio+ Station) */}
-                  <div className="relative z-10 flex items-center justify-center gap-5 sm:gap-7 pb-0.5">
+                  <div className="relative z-10 flex items-center justify-center gap-8 sm:gap-12 pb-0.5">
                     <button
                       type="button"
                       aria-label={
@@ -1128,9 +1128,9 @@ export default function LauncherStudio({
                           );
                         }
                       }}
-                      className="text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
+                      className="p-1.5 text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
                     >
-                      <SkipBack className="w-5 h-5 fill-current" />
+                      <SkipBack className="w-7 h-7 sm:w-8 sm:h-8 fill-current" />
                     </button>
                     <button
                       type="button"
@@ -1141,12 +1141,12 @@ export default function LauncherStudio({
                       }
                       onClick={() => setSimPlaying((p) => !p)}
                       style={{ color: palette.background }}
-                      className="w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-white shadow-md flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
+                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white shadow-md flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
                     >
                       {simPlaying ? (
-                        <Pause className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+                        <Pause className="w-6 h-6 sm:w-8 sm:h-8 fill-current" />
                       ) : (
-                        <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5" />
+                        <Play className="w-6 h-6 sm:w-8 sm:h-8 fill-current ml-0.5" />
                       )}
                     </button>
                     <button
@@ -1165,9 +1165,9 @@ export default function LauncherStudio({
                           setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
                         }
                       }}
-                      className="text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
+                      className="p-1.5 text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
                     >
-                      <SkipForward className="w-5 h-5 fill-current" />
+                      <SkipForward className="w-7 h-7 sm:w-8 sm:h-8 fill-current" />
                     </button>
                   </div>
                 </div>

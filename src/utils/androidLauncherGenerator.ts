@@ -4177,14 +4177,14 @@ ${[
 
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="64dp"
+                            android:layout_height="78dp"
                             android:gravity="center"
                             android:orientation="horizontal">
 
                             <ImageButton
                                 android:id="@+id/btnMediaPrev"
-                                android:layout_width="48dp"
-                                android:layout_height="48dp"
+                                android:layout_width="62dp"
+                                android:layout_height="62dp"
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:contentDescription="Previous"
                                 android:padding="10dp"
@@ -4193,19 +4193,19 @@ ${[
 
                             <ImageButton
                                 android:id="@+id/btnMediaPlayPause"
-                                android:layout_width="60dp"
-                                android:layout_height="60dp"
-                                android:layout_marginHorizontal="24dp"
+                                android:layout_width="74dp"
+                                android:layout_height="74dp"
+                                android:layout_marginHorizontal="40dp"
                                 android:background="@drawable/bg_play_circle"
                                 android:contentDescription="Play or Pause"
-                                android:padding="15dp"
+                                android:padding="17dp"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_media_pause" />
 
                             <ImageButton
                                 android:id="@+id/btnMediaNext"
-                                android:layout_width="48dp"
-                                android:layout_height="48dp"
+                                android:layout_width="62dp"
+                                android:layout_height="62dp"
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:contentDescription="Next"
                                 android:padding="10dp"
