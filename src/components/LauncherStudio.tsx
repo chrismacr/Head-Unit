@@ -947,7 +947,7 @@ export default function LauncherStudio({
               </div>
 
               {/* PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Card Area */}
-              <div className="w-1/2 h-full flex gap-3 sm:gap-4 px-4 sm:px-5 pb-1.5 min-h-0 min-w-0 shrink-0">
+              <div className="w-1/2 h-full relative flex gap-3 sm:gap-4 px-4 sm:px-5 pb-1.5 min-h-0 min-w-0 shrink-0">
             {/* LEFT HERO CARD (~35% width): Stock Speedometer + Highway Car OR Live CoMaps PiP */}
             <div
               onClick={() => setSimSpeed((s) => (s === 0 ? 64 : s === 64 ? 105 : 0))}
@@ -1355,16 +1355,25 @@ export default function LauncherStudio({
                 </div>
               </div>
 
-              {/* Lower Row: Options Button in Original Rightmost Spot (Same Size as Bottom Dock Icons) */}
-              <div className="flex-[28] grid grid-cols-5 gap-2 items-center min-h-0">
+              {/* Lower 28% Spacer (Preserves Exact Card Size & Position) */}
+              <div className="flex-[28] min-h-0" />
+            </div>
+
+            {/* Launcher Options Button: Centered at 50% X (Aligned with Middle Bottom Dock Icon) */}
+            <div className="pointer-events-none absolute inset-0 flex flex-col gap-2.5 sm:gap-3 px-4 sm:px-5 pb-1.5">
+              <div className="flex-[72] min-h-0" />
+              <div className="flex-[28] flex items-center justify-center min-h-0">
                 <button
                   type="button"
-                  title="Options — Open Launcher Settings"
-                  aria-label="Options"
+                  title="Launcher Options — Open Launcher Settings"
+                  aria-label="Launcher Options"
                   onClick={() => setSimSettingsOpen(true)}
-                  className="col-start-5 h-full flex items-center justify-center text-white/95 hover:text-white hover:scale-110 transition-all cursor-pointer"
+                  className="pointer-events-auto flex flex-col items-center justify-center gap-1 text-white/95 hover:text-white hover:scale-105 transition-all cursor-pointer"
                 >
                   {renderDockIcon('settings', 'w-7 h-7 sm:w-9 sm:h-9')}
+                  <span className="text-[11px] sm:text-xs font-semibold text-white/95 leading-tight whitespace-nowrap">
+                    Launcher Options
+                  </span>
                 </button>
               </div>
             </div>

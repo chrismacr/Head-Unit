@@ -3441,8 +3441,8 @@ ${kotlinThemePresets}
             }
         }
 
-        // Dedicated Launcher Options button in the bottom dock (same size as dock icons)
-        findViewById<ImageButton>(R.id.btnLauncherOptions).setOnClickListener {
+        // Launcher Options button aligned with the middle bottom dock icon
+        findViewById<View>(R.id.btnLauncherOptions).setOnClickListener {
             showLauncherSettingsDialog()
         }
     }
@@ -4360,8 +4360,12 @@ ${[
                 </LinearLayout>
 
                 <!-- PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Glass Layout -->
-                <LinearLayout
+                <FrameLayout
                     android:id="@+id/pageMainHome"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:orientation="horizontal"
@@ -4784,38 +4788,68 @@ ${[
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Lower Row: Options Button in Original Rightmost Spot (Same Size as Bottom Dock Icons) -->
-                <LinearLayout
+                <!-- Lower 28% Spacer (Preserves Exact Card Size & Position) -->
+                <View
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="28"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="4" />
-
-                    <FrameLayout
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1">
-
-                        <ImageButton
-                            android:id="@+id/btnLauncherOptions"
-                            android:layout_width="88dp"
-                            android:layout_height="88dp"
-                            android:layout_gravity="center"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Launcher Options"
-                            android:padding="16dp"
-                            android:scaleType="fitCenter"
-                            android:src="@drawable/ic_dock_settings" />
-                    </FrameLayout>
-                </LinearLayout>
+                    android:layout_weight="28" />
             </LinearLayout>
                 </LinearLayout>
+
+                <!-- Launcher Options Button: Aligned with Middle Bottom Dock Icon (50% X) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="18dp"
+                    android:paddingBottom="6dp">
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginBottom="12dp"
+                        android:layout_weight="72" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="28">
+
+                        <LinearLayout
+                            android:id="@+id/btnLauncherOptions"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="4dp">
+
+                            <ImageView
+                                android:layout_width="56dp"
+                                android:layout_height="56dp"
+                                android:contentDescription="Launcher Options"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_dock_settings" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="Launcher Options"
+                                android:textColor="@color/launcher_text_primary"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </FrameLayout>
+                </LinearLayout>
+                </FrameLayout>
             </LinearLayout>
         </${cfg.packageId}.LauncherPagerView>
 
