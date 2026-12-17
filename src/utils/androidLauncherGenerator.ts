@@ -1085,8 +1085,10 @@ ${queryPackages.map((p) => `        <package android:name="${p}" />`).join('\n')
   const launcherUpdaterKt = `package ${cfg.packageId}
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -1185,66 +1187,107 @@ object LauncherUpdater {
     suspend fun downloadApk(
         context: Context,
         downloadUrl: String,
+        versionTag: String = "",
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        try {
-            var currentUrl = downloadUrl
-            var conn: HttpURLConnection? = null
-            var redirects = 0
-            while (redirects < 6) {
-                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = false
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                    setRequestProperty("User-Agent", "ZA001CarLauncher-Updater")
-                }
-                val status = c.responseCode
-                if (status in 301..308) {
-                    val loc = c.getHeaderField("Location") ?: break
-                    c.disconnect()
-                    currentUrl = URL(URL(currentUrl), loc).toString()
-                    redirects++
-                } else {
-                    conn = c
-                    break
-                }
-            }
-            val activeConn = conn ?: return@withContext Result.failure(Exception("Too many redirects while downloading APK."))
-            if (activeConn.responseCode != 200) {
-                return@withContext Result.failure(Exception("Download failed (HTTP \${activeConn.responseCode})."))
-            }
+        val safeVer = versionTag.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "latest" }
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val outFile = File(dir, "launcher-update-\$safeVer.apk")
+        val tmpFile = File(dir, "launcher-update-\$safeVer.apk.tmp")
 
-            val totalBytes = activeConn.contentLengthLong
-            val dir = File(context.externalCacheDir ?: context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(dir, "launcher-update.apk")
-            if (outFile.exists()) outFile.delete()
+        var lastError: Exception? = null
+        for (attempt in 1..2) {
+            var activeConn: HttpURLConnection? = null
+            try {
+                if (tmpFile.exists()) tmpFile.delete()
+                var currentUrl = downloadUrl
+                var conn: HttpURLConnection? = null
+                var redirects = 0
+                while (redirects < 6) {
+                    val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        setRequestProperty("User-Agent", "ZA001CarLauncher-Updater")
+                    }
+                    val status = c.responseCode
+                    if (status in 301..308) {
+                        val loc = c.getHeaderField("Location") ?: break
+                        c.disconnect()
+                        currentUrl = URL(URL(currentUrl), loc).toString()
+                        redirects++
+                    } else {
+                        conn = c
+                        break
+                    }
+                }
+                activeConn = conn ?: throw Exception("Too many redirects while downloading APK.")
+                if (activeConn.responseCode != 200) {
+                    throw Exception("Download failed (HTTP \${activeConn.responseCode}).")
+                }
 
-            activeConn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buf = ByteArray(16384)
-                    var downloaded = 0L
-                    var lastPct = -1
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read == -1) break
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        if (totalBytes > 0) {
-                            val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                            if (pct != lastPct) {
-                                lastPct = pct
-                                onProgress(pct)
+                val totalBytes = activeConn.contentLengthLong
+                var downloaded = 0L
+                activeConn.inputStream.use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        val buf = ByteArray(16384)
+                        var lastPct = -1
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read == -1) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0) {
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(pct)
+                                }
                             }
                         }
+                        output.flush()
+                        try {
+                            output.fd.sync()
+                        } catch (_: Exception) {
+                        }
                     }
-                    output.flush()
+                }
+
+                if (totalBytes > 0 && downloaded != totalBytes) {
+                    throw Exception("Incomplete APK download (\$downloaded / \$totalBytes bytes).")
+                }
+                if (!tmpFile.exists() || tmpFile.length() < 65536L) {
+                    throw Exception("Downloaded APK file is empty or too small.")
+                }
+
+                // Atomic swap into final filename so PackageInstaller never reads a half-written file
+                if (outFile.exists()) outFile.delete()
+                if (!tmpFile.renameTo(outFile)) {
+                    tmpFile.copyTo(outFile, overwrite = true)
+                    tmpFile.delete()
+                }
+
+                // Verify APK archive integrity before handing off to Android PackageInstaller
+                @Suppress("DEPRECATION")
+                val pkgInfo = context.packageManager.getPackageArchiveInfo(outFile.absolutePath, 0)
+                if (pkgInfo == null) {
+                    outFile.delete()
+                    throw Exception("Downloaded APK could not be verified.")
+                }
+
+                onProgress(100)
+                return@withContext Result.success(outFile)
+            } catch (e: Exception) {
+                lastError = e
+                if (tmpFile.exists()) tmpFile.delete()
+            } finally {
+                try {
+                    activeConn?.disconnect()
+                } catch (_: Exception) {
                 }
             }
-            onProgress(100)
-            Result.success(outFile)
-        } catch (e: Exception) {
-            Result.failure(e)
         }
+        Result.failure(lastError ?: Exception("Failed to download APK."))
     }
 
     fun installApk(activity: Activity, apkFile: File): Boolean {
@@ -1254,12 +1297,15 @@ object LauncherUpdater {
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:\${activity.packageName}")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            )
             try {
                 activity.startActivity(permIntent)
             } catch (_: Exception) {
+                try {
+                    permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    activity.startActivity(permIntent)
+                } catch (_: Exception) {
+                }
             }
             return false
         }
@@ -1269,11 +1315,38 @@ object LauncherUpdater {
             "\${activity.packageName}.fileprovider",
             apkFile
         )
+        // Launch in the foreground launcher task (no NEW_TASK) so Android 10 PackageInstaller's
+        // InstallStart -> InstallStaging trampoline does not lose focus to HOME on cold start.
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            clipData = ClipData.newRawUri("Launcher Update", apkUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, activity.packageName)
         }
-        activity.startActivity(installIntent)
+
+        // Explicitly grant URI read access to every PackageInstaller handler before cold start
+        try {
+            val handlers = activity.packageManager.queryIntentActivities(
+                installIntent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            for (ri in handlers) {
+                activity.grantUriPermission(
+                    ri.activityInfo.packageName,
+                    apkUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            activity.startActivity(installIntent)
+        } catch (_: Exception) {
+            installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(installIntent)
+        }
         return true
     }
 
@@ -1287,8 +1360,8 @@ object LauncherUpdater {
         val staleCutoffMs = System.currentTimeMillis() - 10L * 60L * 1000L
         var cleared = false
         val dirs = listOfNotNull(
-            context.externalCacheDir?.let { File(it, "updates") },
-            File(context.cacheDir, "updates")
+            File(context.cacheDir, "updates"),
+            context.externalCacheDir?.let { File(it, "updates") }
         )
         for (dir in dirs) {
             if (!dir.exists()) continue
@@ -3834,28 +3907,64 @@ ${kotlinThemePresets}
             .show()
 
         uiScope.launch {
-            val result = LauncherUpdater.downloadApk(applicationContext, release.apkUrl) { pct ->
+            val result = LauncherUpdater.downloadApk(
+                applicationContext,
+                release.apkUrl,
+                release.versionName
+            ) { pct ->
                 runOnUiThread {
-                    progressDialog.setMessage("Downloading \${release.apkName} (\$pct%)...")
+                    if (progressDialog.isShowing) {
+                        val status = if (pct >= 100) "Verifying \${release.apkName}..." else "Downloading \${release.apkName} (\$pct%)..."
+                        progressDialog.setMessage(status)
+                    }
                 }
             }
-            progressDialog.dismiss()
+            if (isFinishing || isDestroyed) return@launch
+            if (progressDialog.isShowing) {
+                progressDialog.dismiss()
+            }
             result.onSuccess { apkFile ->
                 getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putString(KEY_PENDING_UPDATE_VERSION, release.versionName)
                     .apply()
-                val started = LauncherUpdater.installApk(this@MainActivity, apkFile)
-                if (!started) {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Allow App Installs")
-                        .setMessage("Enable 'Allow from this source' for ZA001 Car Launcher, then press Back and tap Install Now.")
-                        .setPositiveButton("Install Now") { _, _ ->
-                            LauncherUpdater.installApk(this@MainActivity, apkFile)
+                // Let the progress dialog window detach cleanly before starting Android's PackageInstaller
+                rootWallpaper.postDelayed({
+                    if (isFinishing || isDestroyed) return@postDelayed
+                    try {
+                        val started = LauncherUpdater.installApk(this@MainActivity, apkFile)
+                        if (!started) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Allow App Installs")
+                                .setMessage("Enable 'Allow from this source' for ZA001 Car Launcher, then press Back and tap Install Now.")
+                                .setPositiveButton("Install Now") { _, _ ->
+                                    try {
+                                        LauncherUpdater.installApk(this@MainActivity, apkFile)
+                                    } catch (e: Exception) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Could not open installer: \${e.message}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                                .setNegativeButton("Close", null)
+                                .show()
                         }
-                        .setNegativeButton("Close", null)
-                        .show()
-                }
+                    } catch (e: Exception) {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Could Not Open Installer")
+                            .setMessage(e.message ?: "Android Package Installer failed to open.")
+                            .setPositiveButton("Retry") { _, _ ->
+                                try {
+                                    LauncherUpdater.installApk(this@MainActivity, apkFile)
+                                } catch (_: Exception) {
+                                }
+                            }
+                            .setNegativeButton("Close", null)
+                            .show()
+                    }
+                }, 150L)
             }.onFailure { err ->
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Download Failed")
