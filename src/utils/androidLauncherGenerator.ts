@@ -718,11 +718,7 @@ export function generateAndroidLauncherProject(
   const pkgPath = cfg.packageId.replace(/\./g, '/');
   const slots = cfg.dockSlots.length === 7 ? cfg.dockSlots : DEFAULT_DOCK_SLOTS;
 
-  // CoMaps freeform left-card rect bounds on 1280x720 (35% left card, above 88dp bottom dock)
-  const freeformLeftPx = 20;
-  const freeformTopPx = 56;
-  const freeformRightPx = Math.round(cfg.resolutionWidth * 0.36);
-  const freeformBottomPx = cfg.resolutionHeight - 108;
+  // CoMaps PiP bounds are measured dynamically from leftHeroCard at runtime in MainActivity.kt
 
   const kotlinDockDefaults = slots
     .map((s) => {
@@ -1683,6 +1679,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -1749,6 +1746,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
         private const val KEY_THEME_ID = "launcher_theme_id"
         private const val KEY_GITHUB_REPO = "launcher_github_repo"
+        private const val KEY_FORCE_PIP_ANYWAY = "launcher_force_pip_anyway"
+        private const val WINDOWING_MODE_FREEFORM = 5
         private const val DRAWER_SENTINEL = "__APP_DRAWER__"
         private const val LAUNCHER_SETTINGS_SENTINEL = "__LAUNCHER_SETTINGS__"
         private const val BT_MUSIC_SENTINEL = "__BT_MUSIC__"
@@ -1837,6 +1836,8 @@ ${kotlinThemePresets}
     private lateinit var themeButtons: List<LinearLayout>
     private lateinit var themeDots: List<View>
     private lateinit var themeLabels: List<TextView>
+    private lateinit var txtLeftCardHint: TextView
+    private lateinit var btnPipSetup: TextView
     private lateinit var txtSettingsVersion: TextView
     private lateinit var txtSettingsRepo: TextView
     private lateinit var materialIconPickerOverlay: LinearLayout
@@ -1981,6 +1982,8 @@ ${kotlinThemePresets}
             findViewById(R.id.txtTheme2),
             findViewById(R.id.txtTheme3)
         )
+        txtLeftCardHint = findViewById(R.id.txtLeftCardHint)
+        btnPipSetup = findViewById(R.id.btnPipSetup)
         txtSettingsVersion = findViewById(R.id.txtSettingsVersion)
         txtSettingsRepo = findViewById(R.id.txtSettingsRepo)
         materialIconPickerOverlay = findViewById(R.id.materialIconPickerOverlay)
@@ -2104,6 +2107,7 @@ ${kotlinThemePresets}
         super.onResume()
         mapView.onResume()
         refreshBluetoothStatus()
+        refreshPipHintUi()
     }
 
     override fun onPause() {
@@ -2508,6 +2512,10 @@ ${kotlinThemePresets}
             refreshIconPickerOverlayUi()
         }
 
+        btnPipSetup.setOnClickListener {
+            showPipSetupDialog()
+        }
+
         findViewById<View>(R.id.btnSystemSettings).setOnClickListener {
             val carSettings = packageManager.getLaunchIntentForPackage("com.hcn.autosetting")
             if (carSettings != null) {
@@ -2518,6 +2526,7 @@ ${kotlinThemePresets}
         }
 
         syncSettingsOverlayUi()
+        refreshPipHintUi()
     }
 
     private fun stylePillButton(btn: TextView, active: Boolean) {
@@ -2563,6 +2572,79 @@ ${kotlinThemePresets}
         txtSettingsVersion.text = "v\${getInstalledVersionName()}"
         val repo = getConfiguredGithubRepo()
         txtSettingsRepo.text = if (repo.isNotBlank()) "Repo: \$repo" else "Repo: Tap to set owner/repo"
+        refreshPipHintUi()
+    }
+
+    private fun isFreeformSupportEnabled(): Boolean {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_FORCE_PIP_ANYWAY, false)) return true
+        return try {
+            val freeform = Settings.Global.getInt(contentResolver, "enable_freeform_support", 0) == 1
+            val devResizable = Settings.Global.getInt(contentResolver, "force_resizable_activities", 0) == 1
+            freeform || devResizable
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun refreshPipHintUi() {
+        val pipReady = isFreeformSupportEnabled()
+        txtLeftCardHint.text = if (pipReady) "Tap for CoMaps PiP" else "Tap for CoMaps"
+        btnPipSetup.text = if (pipReady) "PiP Ready ✓" else "PiP Setup"
+        stylePillButton(btnPipSetup, pipReady)
+    }
+
+    private fun showPipSetupDialog() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val systemFreeform = try {
+            Settings.Global.getInt(contentResolver, "enable_freeform_support", 0) == 1 ||
+                Settings.Global.getInt(contentResolver, "force_resizable_activities", 0) == 1
+        } catch (_: Exception) {
+            false
+        }
+        val forceAnyway = prefs.getBoolean(KEY_FORCE_PIP_ANYWAY, false)
+        val statusLine = when {
+            systemFreeform -> "Status: Android Freeform PiP is ENABLED on this head unit."
+            forceAnyway -> "Status: Forced PiP mode is ON (Android Freeform flag not detected)."
+            else -> "Status: Freeform PiP is NOT set up yet. CoMaps opens cleanly full-screen so it won't cover other cards."
+        }
+        val msg = "\$statusLine\n\n" +
+            "To fit CoMaps strictly inside the left card:\n" +
+            "1. Open Android Developer Options below.\n" +
+            "2. Turn ON 'Enable freeform windows' and 'Force activities to be resizable'.\n" +
+            "3. Reboot the head unit once.\n\n" +
+            "(Or switch Left Hero Card to 'CoMaps PiP' for the built-in clipped map with zero setup.)"
+
+        AlertDialog.Builder(this)
+            .setTitle("CoMaps Left-Card PiP Setup")
+            .setMessage(msg)
+            .setPositiveButton("Open Developer Options") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Unlock Developer Options in About Device → tap Build Number 7 times",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    try {
+                        startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_SETTINGS))
+                    }
+                }
+            }
+            .setNeutralButton(if (forceAnyway) "Use Safe Auto Mode" else "Try PiP Bounds Anyway") { _, _ ->
+                prefs.edit().putBoolean(KEY_FORCE_PIP_ANYWAY, !forceAnyway).apply()
+                refreshPipHintUi()
+                Toast.makeText(
+                    this,
+                    if (!forceAnyway) "Forced card-bounded PiP enabled" else "Safe auto mode restored (full screen until Freeform is enabled)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun withHexAlpha(alphaHex: String, colorHex: String): Int {
@@ -3160,6 +3242,26 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun computeLeftCardBounds(): Rect {
+        val dm = resources.displayMetrics
+        val insetPx = (2f * dm.density).toInt()
+        val leftCard = findViewById<View>(R.id.leftHeroCard)
+        val cardLoc = IntArray(2)
+        leftCard.getLocationOnScreen(cardLoc)
+        val dockLoc = IntArray(2)
+        bottomDockBar.getLocationOnScreen(dockLoc)
+
+        val validCard = leftCard.width > 100 && leftCard.height > 100 &&
+            cardLoc[0] >= 0 && cardLoc[0] < dm.widthPixels / 2
+        val leftPx = (if (validCard) cardLoc[0] else (dm.widthPixels * 0.015f).toInt()) + insetPx
+        val topPx = (if (validCard) cardLoc[1] else (dm.heightPixels * 0.065f).toInt()) + insetPx
+        val rightPx = (if (validCard) cardLoc[0] + leftCard.width else (dm.widthPixels * 0.345f).toInt()) - insetPx
+        val rawBottom = (if (validCard) cardLoc[1] + leftCard.height else (dm.heightPixels - (100f * dm.density).toInt())) - insetPx
+        val dockClearBottom = if (dockLoc[1] > topPx + 120) dockLoc[1] - (8f * dm.density).toInt() else rawBottom
+        val bottomPx = minOf(rawBottom, dockClearBottom)
+        return Rect(leftPx, topPx, maxOf(rightPx, leftPx + 200), maxOf(bottomPx, topPx + 200))
+    }
+
     private fun launchCoMaps(freeformCardBounds: Boolean) {
         val pkg = listOf(COMAPS_PRIMARY_PKG, "app.comaps.google", "app.comaps.fdroid")
             .firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
@@ -3172,14 +3274,40 @@ ${kotlinThemePresets}
             Intent(Intent.ACTION_VIEW, Uri.parse(uri))
         }
 
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        // Do NOT set FLAG_ACTIVITY_LAUNCH_ADJACENT — on Android head units it triggers
+        // split-screen or oversized floating windows that cover the clock, BT card, and dock.
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         if (freeformCardBounds && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            if (!isFreeformSupportEnabled()) {
+                // Freeform / PiP is not enabled on this unit yet: open cleanly full-screen
+                // instead of spawning an unclamped window that covers parts of the launcher.
+                isCoMapsPipActive = false
+                Toast.makeText(
+                    this,
+                    "CoMaps opened full screen — tap Options → PiP Setup to fit inside the left card",
+                    Toast.LENGTH_SHORT
+                ).show()
+                try {
+                    startActivity(intent)
+                } catch (_: Exception) {
+                }
+                return
+            }
+
+            if (workspacePager.currentPage != 1) {
+                workspacePager.snapToPage(1, smooth = false)
+                workspacePager.post { launchCoMaps(freeformCardBounds = true) }
+                return
+            }
+
             try {
-                val bounds = Rect(${freeformLeftPx}, ${freeformTopPx}, ${freeformRightPx}, ${freeformBottomPx})
+                val bounds = computeLeftCardBounds()
                 val opts = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+                val bundle = opts.toBundle() ?: Bundle()
+                bundle.putInt("android.activity.windowingMode", WINDOWING_MODE_FREEFORM)
                 isCoMapsPipActive = true
-                startActivity(intent, opts.toBundle())
+                startActivity(intent, bundle)
                 return
             } catch (_: Exception) {
             }
@@ -3747,11 +3875,12 @@ ${[
                 </LinearLayout>
 
                 <TextView
+                    android:id="@+id/txtLeftCardHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|center_horizontal"
                     android:layout_marginBottom="16dp"
-                    android:text="Tap for CoMaps PiP"
+                    android:text="Tap for CoMaps"
                     android:textColor="@color/launcher_text_secondary"
                     android:textSize="12sp" />
             </FrameLayout>
@@ -4809,6 +4938,21 @@ ${dockButtonsXml}
                 android:focusable="true"
                 android:gravity="center"
                 android:text="Reset Dock"
+                android:textColor="#E6FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnPipSetup"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="PiP Setup"
                 android:textColor="#E6FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
