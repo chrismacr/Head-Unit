@@ -259,6 +259,14 @@ export default function LauncherStudio({
     moved: false,
   });
   const justSwipedRef = React.useRef<boolean>(false);
+  const [mediaSwipeOffset, setMediaSwipeOffset] = useState<number>(0);
+  const mediaSwipeRef = React.useRef<{ x: number; y: number; active: boolean; moved: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+    moved: false,
+  });
+  const mediaJustSwipedRef = React.useRef<boolean>(false);
   const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
@@ -1119,8 +1127,64 @@ export default function LauncherStudio({
                   </button>
                 </div>
 
-                {/* RIGHT HERO CARD: Shared Dynamic Audio Card (Auto-switches between Bluetooth Music & NavRadio+) */}
+                {/* RIGHT HERO CARD: Shared Dynamic Audio Card (Swipe left/right to switch BT Music ↔ NavRadio+) */}
                 <div
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    mediaSwipeRef.current = {
+                      x: e.clientX,
+                      y: e.clientY,
+                      active: true,
+                      moved: false,
+                    };
+                  }}
+                  onPointerMove={(e) => {
+                    if (!mediaSwipeRef.current.active) return;
+                    const dx = e.clientX - mediaSwipeRef.current.x;
+                    const dy = e.clientY - mediaSwipeRef.current.y;
+                    if (!mediaSwipeRef.current.moved) {
+                      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+                        mediaSwipeRef.current.moved = true;
+                      } else {
+                        return;
+                      }
+                    }
+                    e.stopPropagation();
+                    setMediaSwipeOffset(Math.max(-44, Math.min(44, dx)));
+                  }}
+                  onPointerUp={(e) => {
+                    if (!mediaSwipeRef.current.active) return;
+                    const dx = e.clientX - mediaSwipeRef.current.x;
+                    const wasSwiping = mediaSwipeRef.current.moved;
+                    mediaSwipeRef.current.active = false;
+                    mediaSwipeRef.current.moved = false;
+                    setMediaSwipeOffset(0);
+                    if (wasSwiping) {
+                      e.stopPropagation();
+                      mediaJustSwipedRef.current = true;
+                      window.setTimeout(() => {
+                        mediaJustSwipedRef.current = false;
+                      }, 0);
+                      if (Math.abs(dx) > 36) {
+                        setSimMediaSource((src) =>
+                          src === 'bluetooth' ? 'navradio' : 'bluetooth'
+                        );
+                        setSimPlaying(true);
+                      }
+                    }
+                  }}
+                  onClickCapture={(e) => {
+                    if (mediaJustSwipedRef.current) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      mediaJustSwipedRef.current = false;
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    mediaSwipeRef.current.active = false;
+                    mediaSwipeRef.current.moved = false;
+                    setMediaSwipeOffset(0);
+                  }}
                   style={{
                     background:
                       simMediaSource === 'navradio'
@@ -1128,7 +1192,7 @@ export default function LauncherStudio({
                         : `linear-gradient(145deg, ${palette.accentSoft}B8 0%, ${palette.surfaceAlt}C8 100%)`,
                     borderColor: `${palette.border}55`,
                   }}
-                  className="flex-1 rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all"
+                  className="flex-1 rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all select-none touch-pan-y"
                 >
                   {/* Translucent top-right watermark switches dynamically between Music & Radio */}
                   <div className="pointer-events-none absolute -top-5 -right-5 w-24 h-24 rounded-full bg-white/10 flex items-center justify-center">
@@ -1139,8 +1203,8 @@ export default function LauncherStudio({
                     )}
                   </div>
 
-                  {/* Top Row: Source Indicator / Manual Switch */}
-                  <div className="relative z-10 flex items-start justify-between gap-2">
+                  {/* Top Row: Source Indicator / Manual Switch + Swipe Hint */}
+                  <div className="relative z-10 flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() =>
@@ -1148,7 +1212,7 @@ export default function LauncherStudio({
                           src === 'bluetooth' ? 'navradio' : 'bluetooth'
                         )
                       }
-                      title="Auto-switches with playback. Click to preview Bluetooth Music or NavRadio+"
+                      title="Swipe left or right on this card (or click) to switch between Bluetooth Music and NavRadio+"
                       className="inline-flex items-center gap-1.5 text-sm sm:text-base font-semibold text-white hover:text-white bg-white/14 hover:bg-white/22 px-2.5 py-1 rounded-lg transition-colors shrink-0 cursor-pointer"
                     >
                       {simMediaSource === 'navradio' ? (
@@ -1163,9 +1227,22 @@ export default function LauncherStudio({
                         </>
                       )}
                     </button>
+                    <span className="text-[10px] sm:text-xs font-mono text-white/55 pointer-events-none">
+                      ‹ Swipe ›
+                    </span>
                   </div>
 
                   {/* Center Readout: Bluetooth Track Info OR NavRadio+ Frequency, RDS & Presets */}
+                  <div
+                    style={{
+                      transform: `translateX(${mediaSwipeOffset}px)`,
+                    }}
+                    className={
+                      mediaSwipeOffset === 0
+                        ? 'relative z-10 transition-transform duration-200 ease-out'
+                        : 'relative z-10'
+                    }
+                  >
                   {simMediaSource === 'bluetooth' ? (
                     <div className="relative z-10 text-center px-1 my-1">
                       <div className="text-xl sm:text-3xl font-bold text-white leading-tight line-clamp-2">
@@ -1209,6 +1286,7 @@ export default function LauncherStudio({
                       </div>
                     </div>
                   )}
+                  </div>
 
                   {/* Bottom Media Transport Row (Controls Active Source: BT Track or NavRadio+ Station) */}
                   <div className="relative z-10 flex items-center justify-center gap-8 sm:gap-12 pb-0.5">

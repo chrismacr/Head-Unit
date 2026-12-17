@@ -1957,7 +1957,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -1985,6 +1987,7 @@ import org.osmdroid.views.overlay.Marker
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 data class DockSlotDefault(
     val index: Int,
@@ -2150,6 +2153,7 @@ ${kotlinThemePresets}
     private var btAclConnectedCount = 0
     private var obd2Manager: Obd2Manager? = null
     private var lastObdSnapshot = Obd2Snapshot()
+    private var showingRadioSource = false
 
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -3892,6 +3896,20 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun switchMediaSource(toRadio: Boolean) {
+        showingRadioSource = toRadio
+        txtMediaSourceBadge.text = if (toRadio) "NavRadio+" else "BT Music"
+        imgMediaSourceIcon.setImageResource(
+            if (toRadio) R.drawable.ic_dock_radio else R.drawable.ic_dock_bluetooth
+        )
+        if (toRadio) {
+            launchPackage("${cfg.radioPackage}")
+        } else {
+            launchBtMusicPlayer()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupMediaControls() {
         findViewById<ImageButton>(R.id.btnMediaPrev).setOnClickListener {
             MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
@@ -3904,20 +3922,78 @@ ${kotlinThemePresets}
         }
         // Tap the top-left source indicator to manually flip between NavRadio+ and Bluetooth Music
         findViewById<View>(R.id.btnMediaSourceSwitch).setOnClickListener {
-            if (MediaMonitorService.currentState.isRadio) {
-                launchBtMusicPlayer()
-            } else {
-                launchPackage("${cfg.radioPackage}")
-            }
+            switchMediaSource(!showingRadioSource)
         }
         // Long-press the shared Media Card to grant Notification Listener permission for BT & NavRadio+
-        findViewById<View>(R.id.rightMusicCard).setOnLongClickListener {
+        rightMusicCard.setOnLongClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             true
         }
 
+        // Swipe left or right on the Media Card to switch between NavRadio+ and Bluetooth Music
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val swipeThresholdPx = 45f * resources.displayMetrics.density
+        val maxVisualDragPx = 44f * resources.displayMetrics.density
+        var downX = 0f
+        var downY = 0f
+        var isSwipingCard = false
+
+        rightMusicCard.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    isSwipingCard = false
+                    workspacePager.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (!isSwipingCard && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
+                        isSwipingCard = true
+                        v.cancelLongPress()
+                    }
+                    if (isSwipingCard) {
+                        val drag = dx.coerceIn(-maxVisualDragPx, maxVisualDragPx)
+                        txtTrackTitle.translationX = drag
+                        txtTrackArtist.translationX = drag
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    workspacePager.requestDisallowInterceptTouchEvent(false)
+                    val dx = event.x - downX
+                    if (isSwipingCard) {
+                        isSwipingCard = false
+                        txtTrackTitle.animate().translationX(0f).setDuration(180).start()
+                        txtTrackArtist.animate().translationX(0f).setDuration(180).start()
+                        if (abs(dx) >= swipeThresholdPx) {
+                            switchMediaSource(!showingRadioSource)
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    workspacePager.requestDisallowInterceptTouchEvent(false)
+                    if (isSwipingCard) {
+                        isSwipingCard = false
+                        txtTrackTitle.animate().translationX(0f).setDuration(150).start()
+                        txtTrackArtist.animate().translationX(0f).setDuration(150).start()
+                    }
+                    false
+                }
+                else -> false
+            }
+        }
+
         MediaMonitorService.setStateListener { state ->
             runOnUiThread {
+                showingRadioSource = state.isRadio
                 txtMediaSourceBadge.text = if (state.isRadio) "NavRadio+" else "BT Music"
                 imgMediaSourceIcon.setImageResource(
                     if (state.isRadio) R.drawable.ic_dock_radio else R.drawable.ic_dock_bluetooth
@@ -4689,32 +4765,51 @@ ${[
                         android:padding="14dp">
 
                         <LinearLayout
-                            android:id="@+id/btnMediaSourceSwitch"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_gravity="start"
-                            android:background="?attr/selectableItemBackground"
                             android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="6dp"
-                            android:paddingVertical="4dp">
+                            android:orientation="horizontal">
 
-                            <ImageView
-                                android:id="@+id/imgMediaSourceIcon"
-                                android:layout_width="22dp"
-                                android:layout_height="22dp"
-                                android:contentDescription="Active Audio Source"
-                                android:src="@drawable/ic_dock_bluetooth" />
-
-                            <TextView
-                                android:id="@+id/txtMediaSourceBadge"
+                            <LinearLayout
+                                android:id="@+id/btnMediaSourceSwitch"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="BT Music"
-                                android:textColor="@color/launcher_text_primary"
-                                android:textSize="18sp"
-                                android:textStyle="bold" />
+                                android:background="?attr/selectableItemBackground"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingHorizontal="6dp"
+                                android:paddingVertical="4dp">
+
+                                <ImageView
+                                    android:id="@+id/imgMediaSourceIcon"
+                                    android:layout_width="22dp"
+                                    android:layout_height="22dp"
+                                    android:contentDescription="Active Audio Source"
+                                    android:src="@drawable/ic_dock_bluetooth" />
+
+                                <TextView
+                                    android:id="@+id/txtMediaSourceBadge"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="BT Music"
+                                    android:textColor="@color/launcher_text_primary"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="‹ Swipe ›"
+                                android:textColor="#80FFFFFF"
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <View
