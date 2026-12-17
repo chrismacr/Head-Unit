@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Download,
   Copy,
@@ -215,6 +215,96 @@ function renderDockIcon(iconKey: DockIconKey, className = 'w-6 h-6') {
     </svg>
   );
 }
+
+const VISUALIZER_BAR_COUNT = 16;
+
+const MediaVisualizerBars = React.memo(function MediaVisualizerBars({
+  isPlaying,
+  isRadio,
+  accentColor,
+  burstSeed,
+}: {
+  isPlaying: boolean;
+  isRadio: boolean;
+  accentColor: string;
+  burstSeed: number;
+}) {
+  const [levels, setLevels] = useState<number[]>(() =>
+    Array.from({ length: VISUALIZER_BAR_COUNT }, () => 0.14)
+  );
+  const burstRef = React.useRef<number>(0);
+
+  useEffect(() => {
+    if (isPlaying) {
+      burstRef.current = 1;
+    }
+  }, [burstSeed, isPlaying]);
+
+  useEffect(() => {
+    let rafId = 0;
+    let lastDraw = 0;
+    const current = Array.from({ length: VISUALIZER_BAR_COUNT }, () => 0.14);
+
+    const step = (now: number) => {
+      if (now - lastDraw >= 34) {
+        lastDraw = now;
+        const t = now / 1000;
+        const speed = isRadio ? 0.85 : 1.15;
+        const beat =
+          0.5 +
+          0.5 * Math.sin(t * (isRadio ? 4.4 : 6.2)) * Math.sin(t * (isRadio ? 2.2 : 3.1));
+        burstRef.current *= 0.86;
+        let maxDiff = 0;
+
+        for (let i = 0; i < VISUALIZER_BAR_COUNT; i++) {
+          let target = 0.14;
+          if (isPlaying) {
+            const norm = i / (VISUALIZER_BAR_COUNT - 1);
+            const arch = 1 - Math.abs(norm - 0.45) * 0.72;
+            const waveA = 0.5 + 0.5 * Math.sin(t * (3.8 * speed + i * 0.52) + i * 0.9);
+            const waveB = 0.5 + 0.5 * Math.sin(t * (7.1 * speed - i * 0.37) + i * 1.7);
+            const waveC = 0.5 + 0.5 * Math.sin(t * (11.3 * speed + i * 0.83) + i * 2.4);
+            const energy =
+              (waveA * 0.46 + waveB * 0.34 + waveC * 0.2) * (0.62 + beat * 0.52) +
+              burstRef.current * 0.28;
+            target = Math.max(0.16, Math.min(1, energy * arch * 1.05));
+          }
+          const smoothing = target > current[i] ? 0.42 : 0.18;
+          current[i] += (target - current[i]) * smoothing;
+          maxDiff = Math.max(maxDiff, Math.abs(target - current[i]));
+        }
+
+        setLevels(current.slice());
+        if (!isPlaying && maxDiff < 0.006) {
+          return;
+        }
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, isRadio]);
+
+  return (
+    <div
+      aria-hidden="true"
+      className="relative z-10 h-7 sm:h-9 px-2 my-0.5 flex items-end justify-center gap-1 sm:gap-1.5 pointer-events-none"
+    >
+      {levels.map((lvl, idx) => (
+        <div
+          key={idx}
+          style={{
+            height: `${Math.round(lvl * 100)}%`,
+            background: `linear-gradient(to top, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.92) 68%, ${accentColor} 100%)`,
+            opacity: isPlaying ? 0.92 : 0.45,
+          }}
+          className="flex-1 max-w-[10px] rounded-full transition-opacity duration-300"
+        />
+      ))}
+    </div>
+  );
+});
 
 export default function LauncherStudio({
   headUnitIp,
@@ -1286,6 +1376,18 @@ export default function LauncherStudio({
                     </div>
                   )}
                   </div>
+
+                  {/* Reactive Audio Visualizer Bars */}
+                  <MediaVisualizerBars
+                    isPlaying={simPlaying}
+                    isRadio={simMediaSource === 'navradio'}
+                    accentColor={palette.accent}
+                    burstSeed={
+                      simTrackIdx * 10 +
+                      simStationIdx +
+                      (simMediaSource === 'navradio' ? 100 : 0)
+                    }
+                  />
 
                   {/* Bottom Media Transport Row (Controls Active Source: BT Track or NavRadio+ Station) */}
                   <div className="relative z-10 flex items-center justify-center gap-8 sm:gap-12 pb-0.5">

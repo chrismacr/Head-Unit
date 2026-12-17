@@ -993,6 +993,8 @@ dependencies {
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     ${
       cfg.includeHcnReceptionPermission
         ? `<uses-permission android:name="media.permission.ACCESS_RECEPTION_SERVICE" />`
@@ -1255,6 +1257,33 @@ object LauncherUpdater {
         }
         activity.startActivity(installIntent)
         return true
+    }
+
+    fun cleanupDownloadedApks(
+        context: Context,
+        installedVersion: String,
+        pendingVersion: String?
+    ): Boolean {
+        val updateFinished = pendingVersion.isNullOrBlank() ||
+            !isNewerVersion(pendingVersion, installedVersion)
+        val staleCutoffMs = System.currentTimeMillis() - 10L * 60L * 1000L
+        var cleared = false
+        val dirs = listOfNotNull(
+            context.externalCacheDir?.let { File(it, "updates") },
+            File(context.cacheDir, "updates")
+        )
+        for (dir in dirs) {
+            if (!dir.exists()) continue
+            val files = dir.listFiles() ?: continue
+            for (file in files) {
+                if (file.isFile && file.name.endsWith(".apk", ignoreCase = true)) {
+                    if (updateFinished || file.lastModified() < staleCutoffMs) {
+                        if (file.delete()) cleared = true
+                    }
+                }
+            }
+        }
+        return updateFinished || cleared
     }
 }
 `;
@@ -1638,6 +1667,316 @@ class LauncherPagerView @JvmOverloads constructor(
         }
         if (changed) {
             onPageChangedListener?.invoke(target)
+        }
+    }
+}
+`;
+
+  const audioVisualizerViewKt = `package ${cfg.packageId}
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.media.AudioManager
+import android.media.audiofx.Visualizer
+import android.os.SystemClock
+import android.util.AttributeSet
+import android.view.View
+import androidx.core.content.ContextCompat
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sin
+
+/**
+ * 16-bar reactive audio visualizer for the Media Card.
+ * - Uses Android's Visualizer(0) FFT output mix for real-time audio reactivity
+ *   (Finamp, Spotify, Poweramp, YouTube Music, etc.) when RECORD_AUDIO is granted.
+ * - Seamlessly falls back to a smooth rhythmic multi-band animation when hardware
+ *   MCU Bluetooth A2DP / FM NavRadio+ bypasses Android's AudioFlinger mixer or if
+ *   RECORD_AUDIO is declined, and settles cleanly to a low idle baseline when paused.
+ */
+class AudioVisualizerView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    companion object {
+        private const val BAR_COUNT = 16
+        private const val IDLE_LEVEL = 0.12f
+        private const val REAL_FFT_TIMEOUT_MS = 750L
+    }
+
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val barRect = RectF()
+    private val barLevels = FloatArray(BAR_COUNT) { IDLE_LEVEL }
+    private val fftTargets = FloatArray(BAR_COUNT) { IDLE_LEVEL }
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    private var accentColor: Int = Color.parseColor("${palette.accent}")
+    private var visualizer: Visualizer? = null
+    private var hostResumed = false
+    private var hasMediaState = false
+    private var mediaStatePlaying = false
+    private var animRunning = false
+    @Volatile
+    private var lastRealFftMs = 0L
+    private var lastAudioPollMs = 0L
+    private var cachedMusicActive = false
+
+    private val frameRunnable = object : Runnable {
+        override fun run() {
+            if (!hostResumed) {
+                animRunning = false
+                return
+            }
+            val now = SystemClock.uptimeMillis()
+            if (now - lastAudioPollMs > 500L) {
+                lastAudioPollMs = now
+                cachedMusicActive = try {
+                    audioManager?.isMusicActive == true
+                } catch (_: Throwable) {
+                    false
+                }
+                if (isEffectivelyPlaying(now) && visualizer == null) {
+                    attachVisualizerIfAllowed()
+                }
+            }
+
+            val playing = isEffectivelyPlaying(now)
+            val usingRealFft = playing && (now - lastRealFftMs < REAL_FFT_TIMEOUT_MS)
+            val t = now / 1000.0
+            val beat = 0.5 + 0.5 * sin(t * 6.0) * sin(t * 3.0)
+            var maxDelta = 0f
+
+            for (i in 0 until BAR_COUNT) {
+                val target = when {
+                    usingRealFft -> fftTargets[i].coerceIn(IDLE_LEVEL, 1f)
+                    playing -> {
+                        val norm = i.toDouble() / (BAR_COUNT - 1).toDouble()
+                        val arch = 1.0 - abs(norm - 0.45) * 0.72
+                        val w1 = 0.5 + 0.5 * sin(t * (4.1 + i * 0.52) + i * 0.9)
+                        val w2 = 0.5 + 0.5 * sin(t * (7.4 - i * 0.37) + i * 1.7)
+                        val w3 = 0.5 + 0.5 * sin(t * (11.5 + i * 0.81) + i * 2.4)
+                        val energy = (w1 * 0.46 + w2 * 0.34 + w3 * 0.20) * (0.62 + beat * 0.52)
+                        (energy * arch * 1.05).toFloat().coerceIn(0.16f, 1f)
+                    }
+                    else -> IDLE_LEVEL
+                }
+                val smoothing = if (target > barLevels[i]) 0.42f else 0.16f
+                val next = barLevels[i] + (target - barLevels[i]) * smoothing
+                maxDelta = maxOf(maxDelta, abs(target - next))
+                barLevels[i] = next
+            }
+
+            barPaint.alpha = if (playing) 235 else 120
+            invalidate()
+
+            if (playing || maxDelta > 0.005f) {
+                postOnAnimation(this)
+            } else {
+                animRunning = false
+                releaseVisualizer()
+            }
+        }
+    }
+
+    private fun isEffectivelyPlaying(nowMs: Long = SystemClock.uptimeMillis()): Boolean {
+        if (nowMs - lastRealFftMs < REAL_FFT_TIMEOUT_MS) return true
+        return if (hasMediaState) mediaStatePlaying || cachedMusicActive else cachedMusicActive
+    }
+
+    fun setAccentColor(color: Int) {
+        accentColor = color
+        rebuildShader(height)
+        invalidate()
+    }
+
+    fun setPlaying(playing: Boolean) {
+        hasMediaState = true
+        mediaStatePlaying = playing
+        if (playing && hostResumed) {
+            attachVisualizerIfAllowed()
+            ensureAnimating()
+        } else if (!playing) {
+            releaseVisualizer()
+            if (hostResumed) {
+                ensureAnimating()
+            }
+        }
+    }
+
+    fun onPermissionGranted() {
+        if (hostResumed && isEffectivelyPlaying()) {
+            attachVisualizerIfAllowed()
+            ensureAnimating()
+        }
+    }
+
+    fun onHostResume() {
+        hostResumed = true
+        cachedMusicActive = try {
+            audioManager?.isMusicActive == true
+        } catch (_: Throwable) {
+            false
+        }
+        if (isEffectivelyPlaying()) {
+            attachVisualizerIfAllowed()
+        }
+        ensureAnimating()
+    }
+
+    fun onHostPause() {
+        hostResumed = false
+        removeCallbacks(frameRunnable)
+        animRunning = false
+        releaseVisualizer()
+    }
+
+    override fun onDetachedFromWindow() {
+        onHostPause()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuildShader(h)
+    }
+
+    private fun rebuildShader(viewHeight: Int) {
+        if (viewHeight <= 0) return
+        barPaint.shader = LinearGradient(
+            0f,
+            0f,
+            0f,
+            viewHeight.toFloat(),
+            intArrayOf(accentColor, Color.parseColor("#EBFFFFFF"), Color.parseColor("#66FFFFFF")),
+            floatArrayOf(0f, 0.35f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private fun ensureAnimating() {
+        if (!animRunning && hostResumed) {
+            animRunning = true
+            postOnAnimation(frameRunnable)
+        }
+    }
+
+    private fun hasAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun attachVisualizerIfAllowed() {
+        if (visualizer != null || !hostResumed || !hasAudioPermission()) return
+        try {
+            val range = Visualizer.getCaptureSizeRange()
+            val captureSize = range[0].coerceAtLeast(128).coerceAtMost(range[1])
+            val v = Visualizer(0).apply {
+                this.captureSize = captureSize
+                setDataCaptureListener(
+                    object : Visualizer.OnDataCaptureListener {
+                        override fun onWaveFormDataCapture(
+                            visualizer: Visualizer?,
+                            waveform: ByteArray?,
+                            samplingRate: Int
+                        ) {
+                        }
+
+                        override fun onFftDataCapture(
+                            visualizer: Visualizer?,
+                            fft: ByteArray?,
+                            samplingRate: Int
+                        ) {
+                            if (fft == null || fft.size < 4) return
+                            processFftFrame(fft)
+                        }
+                    },
+                    (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(10000),
+                    false,
+                    true
+                )
+                enabled = true
+            }
+            visualizer = v
+        } catch (_: Throwable) {
+            releaseVisualizer()
+        }
+    }
+
+    private fun processFftFrame(fft: ByteArray) {
+        val binCount = (fft.size / 2).coerceAtLeast(2)
+        var maxEnergy = 0f
+        for (b in 0 until BAR_COUNT) {
+            val startFrac = (b.toDouble() / BAR_COUNT).pow(1.45)
+            val endFrac = ((b + 1).toDouble() / BAR_COUNT).pow(1.45)
+            val startBin = (1 + (startFrac * (binCount - 2)).toInt()).coerceIn(1, binCount - 1)
+            val endBin = (1 + (endFrac * (binCount - 2)).toInt()).coerceIn(startBin, binCount - 1)
+            var sum = 0.0
+            var count = 0
+            for (k in startBin..endBin) {
+                val re = fft[2 * k].toDouble()
+                val im = fft[2 * k + 1].toDouble()
+                sum += hypot(re, im)
+                count++
+            }
+            val avg = if (count > 0) sum / count else 0.0
+            val level = (ln(1.0 + avg * 1.45) / ln(1.0 + 48.0)).toFloat().coerceIn(0f, 1f)
+            if (level > maxEnergy) maxEnergy = level
+            fftTargets[b] = level.coerceIn(IDLE_LEVEL, 1f)
+        }
+        if (maxEnergy > 0.045f) {
+            lastRealFftMs = SystemClock.uptimeMillis()
+        }
+    }
+
+    private fun releaseVisualizer() {
+        val v = visualizer ?: return
+        visualizer = null
+        try {
+            v.enabled = false
+        } catch (_: Throwable) {
+        }
+        try {
+            v.release()
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val density = resources.displayMetrics.density
+        val gap = 5f * density
+        val maxBarW = 11f * density
+        val totalGap = gap * (BAR_COUNT - 1)
+        val barW = ((w - totalGap) / BAR_COUNT).coerceIn(3f * density, maxBarW)
+        val totalW = barW * BAR_COUNT + totalGap
+        var x = (w - totalW) / 2f
+        val radius = barW / 2f
+        val minBarH = (4f * density).coerceAtMost(h * 0.2f)
+
+        for (i in 0 until BAR_COUNT) {
+            val barH = (h * barLevels[i]).coerceIn(minBarH, h)
+            barRect.set(x, h - barH, x + barW, h)
+            canvas.drawRoundRect(barRect, radius, radius, barPaint)
+            x += barW + gap
         }
     }
 }
@@ -2036,6 +2375,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
         private const val KEY_THEME_ID = "launcher_theme_id"
         private const val KEY_GITHUB_REPO = "launcher_github_repo"
+        private const val KEY_PENDING_UPDATE_VERSION = "launcher_pending_update_version"
+        private const val KEY_AUDIO_PERM_ASKED = "launcher_audio_perm_asked"
         private const val KEY_NAV_LAUNCH_MODE = "launcher_nav_launch_mode"
         private const val NAV_MODE_IN_CARD = "in_card"
         private const val NAV_MODE_FULLSCREEN = "fullscreen"
@@ -2099,6 +2440,7 @@ ${kotlinThemePresets}
     private lateinit var imgMediaSourceIcon: ImageView
     private lateinit var txtTrackTitle: TextView
     private lateinit var txtTrackArtist: TextView
+    private lateinit var mediaVisualizer: AudioVisualizerView
     private lateinit var btnMediaPlayPause: ImageButton
     private lateinit var appDrawerOverlay: LinearLayout
     private lateinit var appDrawerRecycler: RecyclerView
@@ -2243,6 +2585,7 @@ ${kotlinThemePresets}
         imgMediaSourceIcon = findViewById(R.id.imgMediaSourceIcon)
         txtTrackTitle = findViewById(R.id.txtTrackTitle)
         txtTrackArtist = findViewById(R.id.txtTrackArtist)
+        mediaVisualizer = findViewById(R.id.mediaVisualizer)
         btnMediaPlayPause = findViewById(R.id.btnMediaPlayPause)
         appDrawerOverlay = findViewById(R.id.appDrawerOverlay)
         appDrawerRecycler = findViewById(R.id.appDrawerRecycler)
@@ -2342,6 +2685,20 @@ ${kotlinThemePresets}
         setupMaterialIconPickerOverlay()
         requestGpsIfNeeded()
         refreshBluetoothStatus()
+        cleanupStaleUpdateApks()
+    }
+
+    private fun cleanupStaleUpdateApks() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val pendingVer = prefs.getString(KEY_PENDING_UPDATE_VERSION, null)
+        val cleared = LauncherUpdater.cleanupDownloadedApks(
+            applicationContext,
+            getInstalledVersionName(),
+            pendingVer
+        )
+        if (cleared && pendingVer != null) {
+            prefs.edit().remove(KEY_PENDING_UPDATE_VERSION).apply()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -2384,16 +2741,19 @@ ${kotlinThemePresets}
     override fun onResume() {
         super.onResume()
         mapView.onResume()
+        mediaVisualizer.onHostResume()
         refreshBluetoothStatus()
         refreshPipHintUi()
     }
 
     override fun onPause() {
         super.onPause()
+        mediaVisualizer.onHostPause()
         mapView.onPause()
     }
 
     override fun onDestroy() {
+        mediaVisualizer.onHostPause()
         obd2Manager?.disconnect()
         super.onDestroy()
     }
@@ -3126,6 +3486,7 @@ ${kotlinThemePresets}
             cornerRadius = 18f * density
             setStroke((1f * density).toInt(), withHexAlpha("38", preset.border))
         }
+        mediaVisualizer.setAccentColor(Color.parseColor(preset.accent))
 
         val overlayBg = withHexAlpha("F4", preset.background)
         launcherSettingsOverlay.setBackgroundColor(overlayBg)
@@ -3386,6 +3747,10 @@ ${kotlinThemePresets}
             }
             progressDialog.dismiss()
             result.onSuccess { apkFile ->
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_PENDING_UPDATE_VERSION, release.versionName)
+                    .apply()
                 val started = LauncherUpdater.installApk(this@MainActivity, apkFile)
                 if (!started) {
                     AlertDialog.Builder(this@MainActivity)
@@ -3800,6 +4165,7 @@ ${kotlinThemePresets}
         imgMediaSourceIcon.setImageResource(
             if (toRadio) R.drawable.ic_dock_radio else R.drawable.ic_dock_bluetooth
         )
+        mediaVisualizer.setPlaying(true)
         if (toRadio) {
             launchPackage("${cfg.radioPackage}")
         } else {
@@ -3901,6 +4267,7 @@ ${kotlinThemePresets}
                 btnMediaPlayPause.setImageResource(
                     if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
                 )
+                mediaVisualizer.setPlaying(state.isPlaying)
                 refreshBluetoothStatus()
             }
         }
@@ -3961,18 +4328,53 @@ ${kotlinThemePresets}
 
     @SuppressLint("MissingPermission")
     private fun requestGpsIfNeeded() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
-                REQ_LOCATION_PERM
-            )
-            return
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val toRequest = mutableListOf<String>()
+        val hasGps = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasGps) {
+            toRequest.add(Manifest.permission.ACCESS_FINE_LOCATION)
         }
-        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        locationManager?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this)
+        val hasAudio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasAudio && !prefs.getBoolean(KEY_AUDIO_PERM_ASKED, false)) {
+            prefs.edit().putBoolean(KEY_AUDIO_PERM_ASKED, true).apply()
+            toRequest.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (toRequest.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, toRequest.toTypedArray(), REQ_LOCATION_PERM)
+        }
+        if (hasGps) {
+            startGpsUpdates()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startGpsUpdates() {
+        try {
+            locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            locationManager?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOCATION_PERM) {
+            permissions.forEachIndexed { idx, perm ->
+                if (idx < grantResults.size && grantResults[idx] == PackageManager.PERMISSION_GRANTED) {
+                    if (perm == Manifest.permission.ACCESS_FINE_LOCATION) {
+                        startGpsUpdates()
+                    } else if (perm == Manifest.permission.RECORD_AUDIO) {
+                        mediaVisualizer.onPermissionGranted()
+                    }
+                }
+            }
+        }
     }
 
     override fun onLocationChanged(location: Location) {
@@ -4747,6 +5149,13 @@ ${[
                             android:layout_width="match_parent"
                             android:layout_height="0dp"
                             android:layout_weight="1" />
+
+                        <${cfg.packageId}.AudioVisualizerView
+                            android:id="@+id/mediaVisualizer"
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:layout_marginHorizontal="10dp"
+                            android:layout_marginBottom="10dp" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -5880,6 +6289,10 @@ Custom automotive Android Home Launcher built to match your **1280×720 stock co
     {
       path: `app/src/main/java/${pkgPath}/LauncherPagerView.kt`,
       content: launcherPagerViewKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/AudioVisualizerView.kt`,
+      content: audioVisualizerViewKt,
     },
     {
       path: `app/src/main/java/${pkgPath}/Obd2Manager.kt`,
