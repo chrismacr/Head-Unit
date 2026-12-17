@@ -53,6 +53,7 @@ export type DockIconKey =
   | 'headphones'
   | 'video'
   | 'phone'
+  | 'zlink'
   | 'carlink'
   | 'equalizer'
   | 'home'
@@ -135,8 +136,14 @@ export const MATERIAL_DOCK_ICONS: MaterialDockIconDef[] = [
       'M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24c1.12,0.37 2.33,0.57 3.57,0.57c0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1c-9.39,0 -17,-7.61 -17,-17c0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1c0,1.25 0.2,2.45 0.57,3.57c0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z',
   },
   {
+    key: 'zlink',
+    label: 'ZLINK',
+    pathData:
+      'M19,3H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM7.5,7h9v2.2l-5.7,5.6h5.7V17h-9v-2.2l5.7,-5.6H7.5V7z',
+  },
+  {
     key: 'carlink',
-    label: 'Car / ZLINK',
+    label: 'Car',
     pathData:
       'M18.92,6.01C18.72,5.42 18.16,5 17.5,5h-11C5.84,5 5.29,5.42 5.08,6.01L3,12v8c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h12v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-8l-2.08,-5.99zM6.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5S5.67,13 6.5,13s1.5,0.67 1.5,1.5S7.33,16 6.5,16zM17.5,16c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5s1.5,0.67 1.5,1.5S18.33,16 17.5,16zM5,11l1.5,-4.5h11L19,11H5z',
   },
@@ -224,7 +231,7 @@ export interface DockSlotConfig {
   label: string;
   packageName: string;
   iconKey: DockIconKey;
-  actionType: 'app' | 'comaps' | 'drawer';
+  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings';
 }
 
 export interface DockAppPreset {
@@ -232,7 +239,7 @@ export interface DockAppPreset {
   label: string;
   packageName: string;
   iconKey: DockIconKey;
-  actionType: 'app' | 'comaps' | 'drawer';
+  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings';
 }
 
 export const DOCK_APP_PRESETS: DockAppPreset[] = [
@@ -256,6 +263,13 @@ export const DOCK_APP_PRESETS: DockAppPreset[] = [
     packageName: '__APP_DRAWER__',
     iconKey: 'apps',
     actionType: 'drawer',
+  },
+  {
+    id: 'launcher-options',
+    label: 'Launcher Options',
+    packageName: '__LAUNCHER_SETTINGS__',
+    iconKey: 'settings',
+    actionType: 'launcher-settings',
   },
   {
     id: 'car-settings',
@@ -310,7 +324,7 @@ export const DOCK_APP_PRESETS: DockAppPreset[] = [
     id: 'zlink',
     label: 'ZLINK5 (CarPlay / AA)',
     packageName: 'com.zjinnova.zlink',
-    iconKey: 'carlink',
+    iconKey: 'zlink',
     actionType: 'app',
   },
   {
@@ -729,6 +743,8 @@ export function generateAndroidLauncherProject(
           ? cfg.comapsPackage
           : s.actionType === 'drawer'
           ? '__APP_DRAWER__'
+          : s.actionType === 'launcher-settings'
+          ? '__LAUNCHER_SETTINGS__'
           : s.packageName.trim() || 'com.android.settings';
       return `        DockSlotDefault(${s.slotIndex}, "${resolvedPkg}", R.drawable.${getAndroidDrawableName(
         s.iconKey
@@ -2357,7 +2373,7 @@ data class ThemePreset(
  * - Left Hero Card: Live GPS Speedometer + OpenStreetMap / 1-Tap Freeform CoMaps PiP
  * - Middle Column: Large Clock & Date Card + BT Connected / NavRadio+ Widget Card
  * - Right Hero Card: Bluetooth Media Player with Automatic Album Art Lookup & Circular Controls
- * - Bottom Dock: 7 Customizable Icon-Only Buttons + Launcher Options Button
+ * - Bottom Dock: 7 Customizable Icon-Only Buttons (Launcher Options in App Drawer, pinnable to dock)
  */
 class MainActivity : AppCompatActivity(), LocationListener {
 
@@ -3395,7 +3411,6 @@ ${kotlinThemePresets}
         val density = resources.displayMetrics.density
         val isCenterSpeed = homeLayout == LAYOUT_CENTER_SPEED
         val gapPx = (14f * density).toInt()
-        val bottomGapPx = (12f * density).toInt()
 
         val desiredFirst = if (isCenterSpeed) colClockBt else colSpeed
         if (pageMainHomeColumns.getChildAt(0) !== desiredFirst) {
@@ -3420,12 +3435,13 @@ ${kotlinThemePresets}
             lp.marginEnd = gapPx
             colClockBt.layoutParams = lp
         }
+        // Keep Speed Card at full 100% height in both Classic and Center Speed layouts
         (leftHeroCardView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-            lp.weight = if (isCenterSpeed) 72f else 100f
-            lp.bottomMargin = if (isCenterSpeed) bottomGapPx else 0
+            lp.weight = 100f
+            lp.bottomMargin = 0
             leftHeroCardView.layoutParams = lp
         }
-        colSpeedSpacer.visibility = if (isCenterSpeed) View.VISIBLE else View.GONE
+        colSpeedSpacer.visibility = View.GONE
         pageMainHomeColumns.requestLayout()
     }
 
@@ -3698,6 +3714,7 @@ ${kotlinThemePresets}
         val currentPkg = prefs.getString("\$KEY_DOCK_PREFIX\$slotIdx", fallback.packageName)
             ?: fallback.packageName
         if (currentPkg == DRAWER_SENTINEL) return "apps"
+        if (currentPkg == LAUNCHER_SETTINGS_SENTINEL) return "settings"
         if (currentPkg == fallback.packageName) {
             return materialDockIcons.firstOrNull { it.third == fallback.fallbackIconRes }?.first
         }
@@ -3882,11 +3899,6 @@ ${kotlinThemePresets}
                 true
             }
         }
-
-        // Launcher Options button aligned with the middle bottom dock icon
-        findViewById<View>(R.id.btnLauncherOptions).setOnClickListener {
-            showLauncherSettingsDialog()
-        }
     }
 
     private fun showDockSlotOptionsDialog(
@@ -3909,6 +3921,9 @@ ${kotlinThemePresets}
                         "Choose App for Dock Slot #\${idx + 1}",
                         includeDrawer = true
                     ) { chosen ->
+                        if (chosen == DRAWER_SENTINEL || chosen == LAUNCHER_SETTINGS_SENTINEL) {
+                            prefs.edit().remove("\$KEY_DOCK_ICON_PREFIX\$idx").apply()
+                        }
                         bindDockButtonVisual(idx, btn, chosen, fallback)
                     }
                     1 -> openMaterialIconPickerOverlay(idx)
@@ -3948,11 +3963,26 @@ ${kotlinThemePresets}
                 btn.setImageResource(R.drawable.ic_dock_apps)
                 return
             }
+            if (pkg == LAUNCHER_SETTINGS_SENTINEL) {
+                btn.imageTintList = null
+                btn.setImageResource(R.drawable.ic_dock_settings)
+                return
+            }
             if (pkg == fallback.packageName) {
                 btn.imageTintList = null
                 btn.setImageResource(fallback.fallbackIconRes)
                 return
             }
+        }
+        if (pkg == DRAWER_SENTINEL) {
+            btn.imageTintList = null
+            btn.setImageResource(R.drawable.ic_dock_apps)
+            return
+        }
+        if (pkg == LAUNCHER_SETTINGS_SENTINEL) {
+            btn.imageTintList = null
+            btn.setImageResource(R.drawable.ic_dock_settings)
+            return
         }
         if (pkg.contains('/')) {
             val parts = pkg.split('/', limit = 2)
@@ -3987,6 +4017,8 @@ ${kotlinThemePresets}
         if (includeDrawer) {
             labels.add("All Apps Drawer (Built-In)")
             targets.add(DRAWER_SENTINEL)
+            labels.add("Launcher Options (Built-In)")
+            targets.add(LAUNCHER_SETTINGS_SENTINEL)
         }
         for (app in installed) {
             labels.add(app.loadLabel(packageManager).toString())
@@ -4350,6 +4382,50 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun resolveTargetDisplayLabel(target: String): String {
+        if (target == DRAWER_SENTINEL) return "All Apps Drawer"
+        if (target == LAUNCHER_SETTINGS_SENTINEL) return "Launcher Options"
+        if (target == BT_MUSIC_SENTINEL) return "BT Music"
+        return try {
+            if (target.contains('/')) {
+                val parts = target.split('/', limit = 2)
+                packageManager.getActivityInfo(ComponentName(parts[0], parts[1]), 0)
+                    .loadLabel(packageManager).toString()
+            } else {
+                val appInfo = packageManager.getApplicationInfo(target, 0)
+                packageManager.getApplicationLabel(appInfo).toString()
+            }
+        } catch (_: Exception) {
+            target.substringAfterLast('.').ifBlank { target }
+        }
+    }
+
+    private fun showPinToDockDialog(targetPkg: String, appLabel: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val slotLabels = defaultDockSlots.mapIndexed { idx, fallback ->
+            val curPkg = prefs.getString("\$KEY_DOCK_PREFIX\$idx", fallback.packageName)
+                ?: fallback.packageName
+            "Dock Slot #\${idx + 1} (\${resolveTargetDisplayLabel(curPkg)})"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Add \$appLabel to Bottom Bar")
+            .setItems(slotLabels) { _, idx ->
+                prefs.edit()
+                    .putString("\$KEY_DOCK_PREFIX\$idx", targetPkg)
+                    .remove("\$KEY_DOCK_ICON_PREFIX\$idx")
+                    .apply()
+                bindDockButtonVisual(idx, dockButtons[idx], targetPkg, defaultDockSlots[idx])
+                Toast.makeText(
+                    this,
+                    "Added \$appLabel to Dock Slot #\${idx + 1}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun setupAppDrawer() {
         findViewById<Button>(R.id.btnCloseDrawer).setOnClickListener {
             appDrawerOverlay.visibility = View.GONE
@@ -4387,17 +4463,39 @@ ${kotlinThemePresets}
                 return object : RecyclerView.ViewHolder(cell) {}
             }
 
-            override fun getItemCount() = apps.size
+            // Position 0 is built-in Launcher Options; positions 1..N are installed apps
+            override fun getItemCount() = apps.size + 1
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-                val info = apps[position]
                 val icon = holder.itemView.findViewById<ImageView>(android.R.id.icon)
                 val label = holder.itemView.findViewById<TextView>(android.R.id.text1)
+                if (position == 0) {
+                    icon.setImageResource(R.drawable.ic_dock_settings)
+                    label.text = "Launcher Options"
+                    holder.itemView.setOnClickListener {
+                        appDrawerOverlay.visibility = View.GONE
+                        showLauncherSettingsDialog()
+                    }
+                    holder.itemView.setOnLongClickListener {
+                        showPinToDockDialog(LAUNCHER_SETTINGS_SENTINEL, "Launcher Options")
+                        true
+                    }
+                    return
+                }
+                val info = apps[position - 1]
+                val appLabel = info.loadLabel(packageManager).toString()
                 icon.setImageDrawable(info.loadIcon(packageManager))
-                label.text = info.loadLabel(packageManager)
+                label.text = appLabel
                 holder.itemView.setOnClickListener {
                     appDrawerOverlay.visibility = View.GONE
                     launchComponent(info.activityInfo.packageName, info.activityInfo.name)
+                }
+                holder.itemView.setOnLongClickListener {
+                    showPinToDockDialog(
+                        "\${info.activityInfo.packageName}/\${info.activityInfo.name}",
+                        appLabel
+                    )
+                    true
                 }
             }
         }
@@ -5304,60 +5402,6 @@ ${[
                     android:layout_weight="28" />
             </LinearLayout>
                 </LinearLayout>
-
-                <!-- Launcher Options Button: Aligned with Middle Bottom Dock Icon (50% X) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="18dp"
-                    android:paddingBottom="6dp">
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_marginBottom="12dp"
-                        android:layout_weight="72" />
-
-                    <FrameLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="28">
-
-                        <LinearLayout
-                            android:id="@+id/btnLauncherOptions"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="center"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:orientation="vertical"
-                            android:paddingHorizontal="14dp"
-                            android:paddingVertical="4dp">
-
-                            <ImageView
-                                android:layout_width="56dp"
-                                android:layout_height="56dp"
-                                android:contentDescription="Launcher Options"
-                                android:scaleType="fitCenter"
-                                android:src="@drawable/ic_dock_settings" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:ellipsize="end"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:text="Launcher Options"
-                                android:textColor="@color/launcher_text_primary"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-                    </FrameLayout>
-                </LinearLayout>
                 </FrameLayout>
             </LinearLayout>
         </${cfg.packageId}.LauncherPagerView>
@@ -5421,7 +5465,7 @@ ${dockButtonsXml}
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Installed Apps (Long-press any bottom dock icon to pin)"
+                android:text="App Drawer (Tap to open · Hold any app to add to bottom bar)"
                 android:textColor="@color/launcher_text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -6184,7 +6228,7 @@ ${[0, 1, 2, 3, 4, 5, 6]
   .join('\n\n')}
         </LinearLayout>
 
-        <!-- 24 Material Icons Grid -->
+        <!-- Material Icons Grid -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/iconPickerRecycler"
             android:layout_width="match_parent"
@@ -6404,8 +6448,8 @@ Custom automotive Android Home Launcher built to match your **1280×720 stock co
 - **Car & Speedometer / CoMaps PiP** inside the left hero card (choose between Generic Car and Fusion in Launcher Settings; tap for CoMaps split-window, long-press for full screen)
 - **Shared Dynamic Bluetooth Music + NavRadio+ Card** on the right that automatically switches based on whichever audio source is playing
 - **BT Connected Card** in the middle that launches your head unit's Bluetooth connection app
-- **Built-in Launcher Settings** from the Options button on the right end of the bottom dock (toggle km/h vs mph, switch left card mode, grant Media/NavRadio+ access, reset dock)
-- **7 Customizable Bottom Icon Dock Buttons + Launcher Options** (tap to launch, **long-press any of the 7 app icons on the head unit to assign any installed app**)
+- **Built-in Launcher Options** inside the App Drawer (and pinnable to any bottom dock slot: toggle km/h vs mph, switch Classic vs Center Speed layout, switch left card mode, choose car graphic, check GitHub OTA updates)
+- **7 Customizable Bottom Icon Dock Buttons** (tap to launch, **long-press any dock icon or any app in the App Drawer to pin to the bottom bar**)
 
 ## Build a Versioned Installable \`.apk\` on GitHub (No PC Required)
 1. Unzip this folder and push/upload the files to a repository on [github.com](https://github.com).

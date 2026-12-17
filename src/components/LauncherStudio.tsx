@@ -335,6 +335,13 @@ export default function LauncherStudio({
   const [simTrackIdx, setSimTrackIdx] = useState<number>(0);
   const [simStationIdx, setSimStationIdx] = useState<number>(1);
   const [simDrawerOpen, setSimDrawerOpen] = useState<boolean>(false);
+  const [simPinTarget, setSimPinTarget] = useState<{
+    presetId: string;
+    label: string;
+    packageName: string;
+    iconKey: DockIconKey;
+    actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings';
+  } | null>(null);
   const [simBtAppOpen, setSimBtAppOpen] = useState<boolean>(false);
   const [simSettingsOpen, setSimSettingsOpen] = useState<boolean>(false);
   const [simIconPickerSlot, setSimIconPickerSlot] = useState<number | null>(null);
@@ -583,6 +590,15 @@ export default function LauncherStudio({
     if (!slot) return;
     if (slot.actionType === 'drawer') {
       setSimDrawerOpen((o) => !o);
+      setSimPinTarget(null);
+      return;
+    }
+    if (
+      slot.actionType === 'launcher-settings' ||
+      slot.packageName === '__LAUNCHER_SETTINGS__'
+    ) {
+      setSimDrawerOpen(false);
+      setSimSettingsOpen(true);
       return;
     }
     if (slot.actionType === 'comaps') {
@@ -625,7 +641,7 @@ export default function LauncherStudio({
             Stock-Style 1280×720 UIS8581A Car Launcher Builder
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
-            Modeled directly after your head unit photo—cobalt-violet frosted glass cards, left speedometer/CoMaps hero panel, center clock + BT Connected slot, right media card with swipeable BT Music &amp; NavRadio+, and a bottom dock with 7 customizable icons plus Launcher Options.
+            Modeled directly after your head unit photo—cobalt-violet frosted glass cards, left speedometer/CoMaps hero panel, center clock + BT Connected slot, right media card with swipeable BT Music &amp; NavRadio+, 7 customizable bottom dock icons, and Launcher Options inside the App Drawer (pinnable to the bottom bar).
           </p>
         </div>
 
@@ -1054,9 +1070,7 @@ export default function LauncherStudio({
                     : palette.cardBg,
                 borderColor: `${palette.border}55`,
               }}
-              className={`${
-                launcherCfg.homeLayout === 'center-speed' ? 'flex-[72]' : 'flex-1'
-              } rounded-2xl border overflow-hidden relative flex flex-col justify-between min-h-0 cursor-pointer`}
+              className="flex-1 rounded-2xl border overflow-hidden relative flex flex-col justify-between min-h-0 cursor-pointer"
             >
               {launcherCfg.leftCardMode === 'speedometer-road' ? (
                 <>
@@ -1154,9 +1168,6 @@ export default function LauncherStudio({
                 </>
               )}
             </div>
-            {launcherCfg.homeLayout === 'center-speed' && (
-              <div className="flex-[28] min-h-0" />
-            )}
             </div>
 
             {/* CLOCK + BT CONNECTED COLUMN (Middle in Classic · Left in Center Speed) */}
@@ -1476,25 +1487,6 @@ export default function LauncherStudio({
               {/* Lower 28% Spacer (Preserves Exact Card Size & Position) */}
               <div className="flex-[28] min-h-0" />
             </div>
-
-            {/* Launcher Options Button: Centered at 50% X (Aligned with Middle Bottom Dock Icon) */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col gap-2.5 sm:gap-3 px-4 sm:px-5 pb-1.5">
-              <div className="flex-[72] min-h-0" />
-              <div className="flex-[28] flex items-center justify-center min-h-0">
-                <button
-                  type="button"
-                  title="Launcher Options — Open Launcher Settings"
-                  aria-label="Launcher Options"
-                  onClick={() => setSimSettingsOpen(true)}
-                  className="pointer-events-auto flex flex-col items-center justify-center gap-1 text-white/95 hover:text-white hover:scale-105 transition-all cursor-pointer"
-                >
-                  {renderDockIcon('settings', 'w-7 h-7 sm:w-9 sm:h-9')}
-                  <span className="text-[11px] sm:text-xs font-semibold text-white/95 leading-tight whitespace-nowrap">
-                    Launcher Options
-                  </span>
-                </button>
-              </div>
-            </div>
             </div>
             </div>
           </div>
@@ -1545,48 +1537,204 @@ export default function LauncherStudio({
           {simDrawerOpen && (
             <div
               style={{ backgroundColor: `${palette.background}F0` }}
-              className="absolute inset-0 z-20 p-5 flex flex-col gap-4 backdrop-blur-md"
+              className="absolute inset-0 z-20 p-5 flex flex-col gap-3 backdrop-blur-md"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold font-display text-white">
-                  Head Unit App Drawer (Long-press any bottom dock icon on unit to pin)
+                  App Drawer (Tap to open · Pin any app to bottom bar)
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSimDrawerOpen(false)}
+                  onClick={() => {
+                    setSimDrawerOpen(false);
+                    setSimPinTarget(null);
+                  }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-950 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Close</span>
                 </button>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 flex-1">
-                {[
-                  'CoMaps',
-                  'NavRadio+',
-                  'BT Music',
-                  'ZLINK5',
-                  'Spotify',
-                  'Poweramp',
-                  'Car Settings',
-                  'EQ / DSP',
-                  'Video',
-                  'File Manager',
-                  'Chrome',
-                  'Play Store',
-                ].map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => setSimDrawerOpen(false)}
+
+              {simPinTarget && (
+                <div
+                  style={{
+                    backgroundColor: `${palette.cardBg}B8`,
+                    borderColor: `${palette.border}77`,
+                  }}
+                  className="rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span className="text-xs font-semibold text-white">
+                    Add <span className="underline">{simPinTarget.label}</span> to bottom bar slot:
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {launcherCfg.dockSlots.map((slot) => (
+                      <button
+                        key={slot.slotIndex}
+                        type="button"
+                        onClick={() => {
+                          setLauncherCfg((prev) => ({
+                            ...prev,
+                            dockSlots: prev.dockSlots.map((s) =>
+                              s.slotIndex === slot.slotIndex
+                                ? {
+                                    ...s,
+                                    presetId: simPinTarget.presetId,
+                                    label: simPinTarget.label,
+                                    packageName:
+                                      simPinTarget.actionType === 'comaps'
+                                        ? prev.comapsPackage
+                                        : simPinTarget.packageName,
+                                    iconKey: simPinTarget.iconKey,
+                                    actionType: simPinTarget.actionType,
+                                  }
+                                : s
+                            ),
+                          }));
+                          setSimPinTarget(null);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/15 hover:bg-white text-white hover:text-indigo-950 text-[11px] font-mono font-semibold transition-colors cursor-pointer"
+                        title={`Replace Slot #${slot.slotIndex + 1} (${slot.label})`}
+                      >
+                        {renderDockIcon(slot.iconKey, 'w-3.5 h-3.5')}
+                        <span>#{slot.slotIndex + 1}</span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setSimPinTarget(null)}
+                      className="px-2 py-1 rounded-lg text-[11px] text-white/75 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 flex-1 min-h-0 overflow-y-auto">
+                {(
+                  [
+                    {
+                      presetId: 'launcher-options',
+                      label: 'Launcher Options',
+                      packageName: '__LAUNCHER_SETTINGS__',
+                      iconKey: 'settings' as DockIconKey,
+                      actionType: 'launcher-settings' as const,
+                    },
+                    {
+                      presetId: 'comaps',
+                      label: 'CoMaps',
+                      packageName: 'app.comaps.google',
+                      iconKey: 'navigation' as DockIconKey,
+                      actionType: 'comaps' as const,
+                    },
+                    {
+                      presetId: 'navradio-plus',
+                      label: 'NavRadio+',
+                      packageName: 'com.navimods.radio',
+                      iconKey: 'radio' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'bt-music',
+                      label: 'BT Music',
+                      packageName: 'com.hcn.bluetooth',
+                      iconKey: 'bluetooth' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'zlink',
+                      label: 'ZLINK5',
+                      packageName: 'com.zjinnova.zlink',
+                      iconKey: 'zlink' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'spotify',
+                      label: 'Spotify',
+                      packageName: 'com.spotify.music',
+                      iconKey: 'music' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'poweramp',
+                      label: 'Poweramp',
+                      packageName: 'com.maxmpz.audioplayer',
+                      iconKey: 'headphones' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'car-settings',
+                      label: 'Car Settings',
+                      packageName: 'com.hcn.autosetting',
+                      iconKey: 'tune' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'dsp-eq',
+                      label: 'EQ / DSP',
+                      packageName: 'com.hcn.eq',
+                      iconKey: 'equalizer' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'video-player',
+                      label: 'Video',
+                      packageName: 'com.hcn.video',
+                      iconKey: 'video' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'phone',
+                      label: 'BT Phone',
+                      packageName: 'com.hcn.phone',
+                      iconKey: 'phone' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                    {
+                      presetId: 'yt-music',
+                      label: 'YT Music',
+                      packageName: 'com.google.android.apps.youtube.music',
+                      iconKey: 'music' as DockIconKey,
+                      actionType: 'app' as const,
+                    },
+                  ]
+                ).map((item) => (
+                  <div
+                    key={item.label}
                     style={{
                       backgroundColor: `${palette.cardBg}77`,
-                      borderColor: `${palette.border}55`,
+                      borderColor:
+                        simPinTarget?.label === item.label
+                          ? '#FFFFFF'
+                          : `${palette.border}55`,
                     }}
-                    className="rounded-xl border text-xs font-medium text-white flex items-center justify-center p-2 hover:brightness-110 transition-all cursor-pointer"
+                    className="rounded-xl border text-white flex flex-col items-center justify-between p-2 gap-1 hover:brightness-110 transition-all"
                   >
-                    {name}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimDrawerOpen(false);
+                        setSimPinTarget(null);
+                        if (item.actionType === 'launcher-settings') {
+                          setSimSettingsOpen(true);
+                        }
+                      }}
+                      className="flex-1 w-full flex flex-col items-center justify-center gap-1 cursor-pointer"
+                    >
+                      {renderDockIcon(item.iconKey, 'w-5 h-5 sm:w-6 sm:h-6')}
+                      <span className="text-[11px] sm:text-xs font-medium leading-tight text-center">
+                        {item.label}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSimPinTarget(item)}
+                      className="w-full py-0.5 rounded-md bg-white/12 hover:bg-white/25 text-[10px] font-mono text-white/85 transition-colors cursor-pointer"
+                    >
+                      + Bottom Bar
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -1993,7 +2141,7 @@ export default function LauncherStudio({
                 ))}
               </div>
 
-              {/* 24 Material Icons Grid */}
+              {/* Material Icons Grid */}
               <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5 flex-1 overflow-y-auto min-h-0 pr-0.5">
                 {MATERIAL_DOCK_ICONS.map((icon) => {
                   const activeKey = launcherCfg.dockSlots[simIconPickerSlot]?.iconKey;
@@ -2102,7 +2250,7 @@ export default function LauncherStudio({
                 </select>
               </div>
 
-              {slot.actionType !== 'drawer' && (
+              {slot.actionType !== 'drawer' && slot.actionType !== 'launcher-settings' && (
                 <div className="space-y-1">
                   <label
                     htmlFor={`dock-pkg-${slot.slotIndex}`}
