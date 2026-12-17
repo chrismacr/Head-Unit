@@ -262,6 +262,8 @@ export default function LauncherStudio({
   const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
+  const [simObdConnected, setSimObdConnected] = useState<boolean>(true);
+  const [simObdPreset, setSimObdPreset] = useState<0 | 1 | 2>(1);
   const [showColorsXmlInput, setShowColorsXmlInput] = useState<boolean>(false);
   const [colorsXmlPaste, setColorsXmlPaste] = useState<string>('');
   const [colorMatchStatus, setColorMatchStatus] = useState<string | null>(null);
@@ -547,7 +549,7 @@ export default function LauncherStudio({
               Interactive 1280×720 Head Unit Preview (Stock Layout Match)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Swipe right on the screen to open the left shortcuts page, click the speedometer card for CoMaps PiP, or test any bottom dock icon.
+              Swipe right on the screen to view live OBD-II gauges (Vgate vLinker), click the speedometer card, or test any bottom dock icon.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -561,7 +563,7 @@ export default function LauncherStudio({
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
-                Left Page
+                OBD Gauges
               </button>
               <button
                 type="button"
@@ -757,81 +759,184 @@ export default function LauncherStudio({
                 simIsSwiping ? '' : 'transition-transform duration-300 ease-out'
               }`}
             >
-              {/* PAGE 0 (LEFT PAGE): 8 Large Driving-Friendly App Shortcut Tiles */}
+              {/* PAGE 0 (LEFT PAGE): Live OBD-II Gauges (Vgate vLinker / ELM327) */}
               <div className="w-1/2 h-full px-4 sm:px-5 pb-1.5 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0 shrink-0">
                 <div className="flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs sm:text-sm font-bold text-white font-display">
-                      Quick Apps &amp; Shortcuts
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs sm:text-sm font-bold text-white font-display truncate">
+                      OBD-II Live Gauges
                     </span>
-                    <span className="text-[10px] sm:text-xs font-mono text-white/70 bg-white/10 px-2 py-0.5 rounded-md">
+                    <button
+                      type="button"
+                      onClick={() => setSimObdConnected((c) => !c)}
+                      className={`inline-flex items-center gap-1.5 text-[10px] sm:text-xs font-semibold px-2.5 py-0.5 rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                        simObdConnected
+                          ? 'bg-emerald-400/20 border-emerald-300/45 text-emerald-100'
+                          : 'bg-white/10 border-white/20 text-white/75 hover:bg-white/20'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          simObdConnected ? 'bg-emerald-300' : 'bg-white/45'
+                        }`}
+                      />
+                      <span>
+                        {simObdConnected ? 'vLinker · Connected' : 'OBD · Tap to Connect'}
+                      </span>
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="hidden sm:inline-block text-[10px] sm:text-xs font-mono text-white/75 bg-white/10 px-2 py-0.5 rounded-md tabular-nums">
                       {launcherCfg.speedUnit === 'KMH'
                         ? `${simSpeed} km/h`
                         : `${Math.round(simSpeed * 0.621)} mph`}{' '}
                       · 1:13 PM
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setSimPage(1)}
+                      className="px-2.5 py-1 rounded-lg bg-white/12 hover:bg-white/22 border border-white/20 text-[11px] sm:text-xs font-semibold text-white transition-colors cursor-pointer"
+                    >
+                      Main Home ›
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSimPage(1)}
-                    className="px-2.5 py-1 rounded-lg bg-white/12 hover:bg-white/22 border border-white/20 text-[11px] sm:text-xs font-semibold text-white transition-colors cursor-pointer"
-                  >
-                    Main Home ›
-                  </button>
                 </div>
 
-                <div className="flex-1 grid grid-cols-4 grid-rows-2 gap-2.5 sm:gap-3.5 min-h-0">
-                  {(
-                    [
-                      { label: 'CoMaps', iconKey: 'navigation', action: 'comaps' },
-                      { label: 'NavRadio+', iconKey: 'radio', action: 'navradio' },
-                      { label: 'BT Music', iconKey: 'music', action: 'btmusic' },
-                      { label: 'Phone', iconKey: 'phone', action: 'bt' },
-                      { label: 'ZLINK5', iconKey: 'carlink', action: 'home' },
-                      { label: 'Video', iconKey: 'video', action: 'home' },
-                      { label: 'DSP / EQ', iconKey: 'equalizer', action: 'home' },
-                      { label: 'Options', iconKey: 'settings', action: 'settings' },
-                    ] as const
-                  ).map((tile) => (
-                    <button
-                      key={tile.label}
-                      type="button"
-                      onClick={() => {
-                        if (tile.action === 'settings') {
-                          setSimSettingsOpen(true);
-                        } else if (tile.action === 'comaps') {
-                          setLauncherCfg((prev) => ({
-                            ...prev,
-                            leftCardMode: 'comaps-map',
-                          }));
-                          setSimPage(1);
-                        } else if (tile.action === 'navradio') {
-                          setSimMediaSource('navradio');
-                          setSimPlaying(true);
-                          setSimPage(1);
-                        } else if (tile.action === 'btmusic') {
-                          setSimMediaSource('bluetooth');
-                          setSimPlaying(true);
-                          setSimPage(1);
-                        } else if (tile.action === 'bt') {
-                          setSimBtAppOpen(true);
-                        } else {
-                          setSimDrawerOpen(true);
-                        }
-                      }}
-                      style={{
-                        backgroundColor: `${palette.cardBg}5C`,
-                        borderColor: `${palette.border}44`,
-                      }}
-                      className="rounded-2xl border backdrop-blur-md flex flex-col items-center justify-center gap-2 p-2 hover:brightness-115 transition-all cursor-pointer"
-                    >
-                      {renderDockIcon(tile.iconKey, 'w-7 h-7 sm:w-10 sm:h-10 text-white')}
-                      <span className="text-xs sm:text-sm font-bold text-white truncate max-w-full">
-                        {tile.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                {(() => {
+                  const presets = [
+                    { rpm: 760, coolantC: 88, volts: 14.1, load: 18, intakeC: 31, throttle: 12 },
+                    { rpm: 2350, coolantC: 91, volts: 14.3, load: 42, intakeC: 27, throttle: 29 },
+                    { rpm: 4850, coolantC: 96, volts: 14.2, load: 81, intakeC: 34, throttle: 76 },
+                  ];
+                  const cur = presets[simObdPreset];
+                  const isMph = launcherCfg.speedUnit === 'MPH';
+                  const toDisplayTemp = (c: number) =>
+                    isMph ? Math.round((c * 9) / 5 + 32) : c;
+                  const tempUnit = isMph ? '°F' : '°C';
+
+                  const gauges = [
+                    {
+                      label: 'ENGINE RPM',
+                      value: simObdConnected ? cur.rpm.toLocaleString() : '--',
+                      unit: 'RPM',
+                      pct: simObdConnected ? Math.min(100, Math.round((cur.rpm / 7000) * 100)) : 0,
+                      status: !simObdConnected
+                        ? 'Waiting for adapter'
+                        : cur.rpm > 5500
+                          ? 'High RPM'
+                          : cur.rpm < 1000
+                            ? 'Idle'
+                            : 'Cruising',
+                      barColor: cur.rpm > 5500 ? '#FB7185' : palette.accent,
+                    },
+                    {
+                      label: 'COOLANT TEMP',
+                      value: simObdConnected ? `${toDisplayTemp(cur.coolantC)}` : '--',
+                      unit: tempUnit,
+                      pct: simObdConnected
+                        ? Math.min(100, Math.max(8, Math.round(((cur.coolantC - 40) / 80) * 100)))
+                        : 0,
+                      status: !simObdConnected
+                        ? 'Waiting for adapter'
+                        : cur.coolantC >= 105
+                          ? 'Running Hot'
+                          : cur.coolantC < 65
+                            ? 'Warming Up'
+                            : 'Normal Temp',
+                      barColor: cur.coolantC >= 105 ? '#FB7185' : '#34D399',
+                    },
+                    {
+                      label: 'BATTERY',
+                      value: simObdConnected ? cur.volts.toFixed(1) : '--',
+                      unit: 'V',
+                      pct: simObdConnected
+                        ? Math.min(100, Math.max(10, Math.round(((cur.volts - 11) / 4.5) * 100)))
+                        : 0,
+                      status: !simObdConnected
+                        ? 'Waiting for adapter'
+                        : cur.volts < 12.2
+                          ? 'Low Voltage'
+                          : 'Charging OK',
+                      barColor: cur.volts < 12.2 ? '#FBBF24' : '#38BDF8',
+                    },
+                    {
+                      label: 'ENGINE LOAD',
+                      value: simObdConnected ? `${cur.load}` : '--',
+                      unit: '%',
+                      pct: simObdConnected ? cur.load : 0,
+                      status: !simObdConnected
+                        ? 'Waiting for adapter'
+                        : cur.load > 75
+                          ? 'Heavy Load'
+                          : 'Calculated Load',
+                      barColor: palette.accent,
+                    },
+                    {
+                      label: 'INTAKE AIR',
+                      value: simObdConnected ? `${toDisplayTemp(cur.intakeC)}` : '--',
+                      unit: tempUnit,
+                      pct: simObdConnected
+                        ? Math.min(100, Math.max(10, Math.round(((cur.intakeC + 10) / 80) * 100)))
+                        : 0,
+                      status: !simObdConnected ? 'Waiting for adapter' : 'Manifold IAT',
+                      barColor: '#60A5FA',
+                    },
+                    {
+                      label: 'THROTTLE',
+                      value: simObdConnected ? `${cur.throttle}` : '--',
+                      unit: '%',
+                      pct: simObdConnected ? cur.throttle : 0,
+                      status: !simObdConnected ? 'Waiting for adapter' : 'Throttle Position',
+                      barColor: '#A78BFA',
+                    },
+                  ];
+
+                  return (
+                    <div className="flex-1 grid grid-cols-3 grid-rows-2 gap-2.5 sm:gap-3.5 min-h-0">
+                      {gauges.map((g) => (
+                        <button
+                          key={g.label}
+                          type="button"
+                          onClick={() =>
+                            setSimObdPreset((p) => ((p + 1) % 3) as 0 | 1 | 2)
+                          }
+                          title="Click to simulate idle / cruise / spirited OBD readings"
+                          style={{
+                            backgroundColor: `${palette.cardBg}5C`,
+                            borderColor: `${palette.border}44`,
+                          }}
+                          className="rounded-2xl border backdrop-blur-md p-3 sm:p-4 flex flex-col justify-between text-left hover:brightness-110 transition-all cursor-pointer min-h-0"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] sm:text-xs font-mono font-semibold tracking-wider text-white/75">
+                              {g.label}
+                            </span>
+                            <span className="text-[10px] sm:text-[11px] text-white/60 truncate">
+                              {g.status}
+                            </span>
+                          </div>
+                          <div className="flex items-baseline gap-1.5 my-1">
+                            <span className="text-2xl sm:text-4xl font-bold tabular-nums text-white leading-none">
+                              {g.value}
+                            </span>
+                            <span className="text-xs sm:text-base font-semibold text-white/75">
+                              {g.unit}
+                            </span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-white/12 overflow-hidden">
+                            <div
+                              style={{
+                                width: `${g.pct}%`,
+                                backgroundColor: g.barColor,
+                              }}
+                              className="h-full rounded-full transition-all duration-300"
+                            />
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Card Area */}
