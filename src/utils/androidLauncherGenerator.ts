@@ -17,6 +17,7 @@ export type RadioPackage =
   | 'com.hcn.autoradio';
 export type LeftCardMode = 'speedometer-road' | 'comaps-map';
 export type CarGraphic = 'generic' | 'fusion';
+export type HomeLayout = 'classic' | 'center-speed';
 export type MiddleCardMode = 'bt-status' | 'navradio-widget';
 
 export interface LauncherPalette {
@@ -404,6 +405,7 @@ export interface LauncherProjectConfig {
   palette: LauncherPalette;
   leftCardMode: LeftCardMode;
   carGraphic?: CarGraphic;
+  homeLayout?: HomeLayout;
   middleCardMode: MiddleCardMode;
   speedUnit: SpeedUnit;
   comapsPackage: CoMapsPackage;
@@ -2373,6 +2375,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_USE_MPH = "launcher_use_mph"
         private const val KEY_SHOW_MAP = "launcher_show_map"
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
+        private const val KEY_HOME_LAYOUT = "launcher_home_layout"
+        private const val LAYOUT_CLASSIC = "classic"
+        private const val LAYOUT_CENTER_SPEED = "center_speed"
         private const val KEY_THEME_ID = "launcher_theme_id"
         private const val KEY_GITHUB_REPO = "launcher_github_repo"
         private const val KEY_PENDING_UPDATE_VERSION = "launcher_pending_update_version"
@@ -2388,6 +2393,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val COMAPS_PRIMARY_PKG = "${cfg.comapsPackage}"
         private const val DEFAULT_THEME_ID = "${cfg.themeId}"
         private const val DEFAULT_CAR_GRAPHIC = "${cfg.carGraphic === 'fusion' ? 'fusion' : 'generic'}"
+        private const val DEFAULT_HOME_LAYOUT = "${cfg.homeLayout === 'center-speed' ? 'center_speed' : 'classic'}"
         private const val USE_MPH = ${cfg.speedUnit === 'MPH' ? 'true' : 'false'}
         private const val DEFAULT_SHOW_MAP = ${cfg.leftCardMode === 'comaps-map' ? 'true' : 'false'}
         private const val FETCH_ALBUM_ART = ${cfg.enableAlbumArtLookup ? 'true' : 'false'}
@@ -2419,6 +2425,11 @@ ${kotlinThemePresets}
     private lateinit var obdGaugeUnits: List<TextView>
     private lateinit var obdGaugeStatuses: List<TextView>
     private lateinit var obdGaugeBars: List<ProgressBar>
+    private lateinit var pageMainHomeColumns: LinearLayout
+    private lateinit var colSpeed: LinearLayout
+    private lateinit var colClockBt: LinearLayout
+    private lateinit var colSpeedSpacer: View
+    private lateinit var leftHeroCardView: FrameLayout
     private lateinit var clockCard: LinearLayout
     private lateinit var middleStatusCard: FrameLayout
     private lateinit var rightMusicCard: LinearLayout
@@ -2449,6 +2460,8 @@ ${kotlinThemePresets}
     private lateinit var settingsRightCard: LinearLayout
     private lateinit var btnUnitKmh: TextView
     private lateinit var btnUnitMph: TextView
+    private lateinit var btnLayoutClassic: TextView
+    private lateinit var btnLayoutCenterSpeed: TextView
     private lateinit var btnLeftCarSpeed: TextView
     private lateinit var btnLeftComaps: TextView
     private lateinit var btnCarGeneric: TextView
@@ -2477,6 +2490,7 @@ ${kotlinThemePresets}
     private var showMapCard = DEFAULT_SHOW_MAP
     private var navLaunchMode = NAV_MODE_IN_CARD
     private var carGraphic = DEFAULT_CAR_GRAPHIC
+    private var homeLayout = DEFAULT_HOME_LAYOUT
     private var currentThemeId = DEFAULT_THEME_ID
     private var selectedIconPickerSlot = 0
     private var isCoMapsPipActive = false
@@ -2564,6 +2578,11 @@ ${kotlinThemePresets}
             findViewById(R.id.obdBar4),
             findViewById(R.id.obdBar5)
         )
+        pageMainHomeColumns = findViewById(R.id.pageMainHomeColumns)
+        colSpeed = findViewById(R.id.colSpeed)
+        colClockBt = findViewById(R.id.colClockBt)
+        colSpeedSpacer = findViewById(R.id.colSpeedSpacer)
+        leftHeroCardView = findViewById(R.id.leftHeroCard)
         clockCard = findViewById(R.id.clockCard)
         middleStatusCard = findViewById(R.id.middleStatusCard)
         rightMusicCard = findViewById(R.id.rightMusicCard)
@@ -2594,6 +2613,8 @@ ${kotlinThemePresets}
         settingsRightCard = findViewById(R.id.settingsRightCard)
         btnUnitKmh = findViewById(R.id.btnUnitKmh)
         btnUnitMph = findViewById(R.id.btnUnitMph)
+        btnLayoutClassic = findViewById(R.id.btnLayoutClassic)
+        btnLayoutCenterSpeed = findViewById(R.id.btnLayoutCenterSpeed)
         btnLeftCarSpeed = findViewById(R.id.btnLeftCarSpeed)
         btnLeftComaps = findViewById(R.id.btnLeftComaps)
         btnCarGeneric = findViewById(R.id.btnCarGeneric)
@@ -2666,10 +2687,12 @@ ${kotlinThemePresets}
         showMapCard = prefs.getBoolean(KEY_SHOW_MAP, DEFAULT_SHOW_MAP)
         navLaunchMode = prefs.getString(KEY_NAV_LAUNCH_MODE, NAV_MODE_IN_CARD) ?: NAV_MODE_IN_CARD
         carGraphic = prefs.getString(KEY_CAR_GRAPHIC, DEFAULT_CAR_GRAPHIC) ?: DEFAULT_CAR_GRAPHIC
+        homeLayout = prefs.getString(KEY_HOME_LAYOUT, DEFAULT_HOME_LAYOUT) ?: DEFAULT_HOME_LAYOUT
         currentThemeId = prefs.getString(KEY_THEME_ID, DEFAULT_THEME_ID) ?: DEFAULT_THEME_ID
         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
         txtLeftPageSpeed.text = "0 \${if (useMph) "mph" else "km/h"}"
         applyCarGraphic()
+        applyHomeLayout()
         syncLeftCardVisibility()
         if (prefs.contains(KEY_THEME_ID)) {
             applyColorTheme(currentThemeId)
@@ -3237,6 +3260,20 @@ ${kotlinThemePresets}
             syncSettingsOverlayUi()
         }
 
+        btnLayoutClassic.setOnClickListener {
+            homeLayout = LAYOUT_CLASSIC
+            prefs.edit().putString(KEY_HOME_LAYOUT, LAYOUT_CLASSIC).apply()
+            applyHomeLayout()
+            syncSettingsOverlayUi()
+        }
+
+        btnLayoutCenterSpeed.setOnClickListener {
+            homeLayout = LAYOUT_CENTER_SPEED
+            prefs.edit().putString(KEY_HOME_LAYOUT, LAYOUT_CENTER_SPEED).apply()
+            applyHomeLayout()
+            syncSettingsOverlayUi()
+        }
+
         btnLeftCarSpeed.setOnClickListener {
             showMapCard = false
             prefs.edit().putBoolean(KEY_SHOW_MAP, false).apply()
@@ -3354,10 +3391,50 @@ ${kotlinThemePresets}
         )
     }
 
+    private fun applyHomeLayout() {
+        val density = resources.displayMetrics.density
+        val isCenterSpeed = homeLayout == LAYOUT_CENTER_SPEED
+        val gapPx = (14f * density).toInt()
+        val bottomGapPx = (12f * density).toInt()
+
+        val desiredFirst = if (isCenterSpeed) colClockBt else colSpeed
+        if (pageMainHomeColumns.getChildAt(0) !== desiredFirst) {
+            pageMainHomeColumns.removeView(colSpeed)
+            pageMainHomeColumns.removeView(colClockBt)
+            if (isCenterSpeed) {
+                pageMainHomeColumns.addView(colClockBt, 0)
+                pageMainHomeColumns.addView(colSpeed, 1)
+            } else {
+                pageMainHomeColumns.addView(colSpeed, 0)
+                pageMainHomeColumns.addView(colClockBt, 1)
+            }
+        }
+
+        (colSpeed.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.weight = 35f
+            lp.marginEnd = gapPx
+            colSpeed.layoutParams = lp
+        }
+        (colClockBt.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.weight = 32.5f
+            lp.marginEnd = gapPx
+            colClockBt.layoutParams = lp
+        }
+        (leftHeroCardView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.weight = if (isCenterSpeed) 72f else 100f
+            lp.bottomMargin = if (isCenterSpeed) bottomGapPx else 0
+            leftHeroCardView.layoutParams = lp
+        }
+        colSpeedSpacer.visibility = if (isCenterSpeed) View.VISIBLE else View.GONE
+        pageMainHomeColumns.requestLayout()
+    }
+
     private fun syncSettingsOverlayUi() {
         val density = resources.displayMetrics.density
         stylePillButton(btnUnitKmh, !useMph)
         stylePillButton(btnUnitMph, useMph)
+        stylePillButton(btnLayoutClassic, homeLayout != LAYOUT_CENTER_SPEED)
+        stylePillButton(btnLayoutCenterSpeed, homeLayout == LAYOUT_CENTER_SPEED)
         stylePillButton(btnLeftCarSpeed, !showMapCard)
         stylePillButton(btnLeftComaps, showMapCard)
         stylePillButton(btnCarGeneric, carGraphic != "fusion")
@@ -4768,19 +4845,27 @@ ${[
                     android:layout_height="match_parent">
 
                 <LinearLayout
+                    android:id="@+id/pageMainHomeColumns"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:orientation="horizontal"
                     android:paddingHorizontal="18dp"
                     android:paddingBottom="6dp">
 
-            <!-- LEFT HERO CARD (~35%): Car Highway + GPS Speedometer / Tap for CoMaps PiP -->
-            <FrameLayout
-                android:id="@+id/leftHeroCard"
+            <!-- SPEED / CAR / MAP HERO COLUMN (Left in Classic · Middle in Center Speed) -->
+            <LinearLayout
+                android:id="@+id/colSpeed"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginEnd="14dp"
                 android:layout_weight="35"
+                android:orientation="vertical">
+
+            <FrameLayout
+                android:id="@+id/leftHeroCard"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="100"
                 android:background="@drawable/bg_left_hero_card"
                 android:clipToOutline="true">
 
@@ -4900,28 +4985,29 @@ ${[
                     android:visibility="${cfg.leftCardMode === 'comaps-map' ? 'gone' : 'visible'}" />
             </FrameLayout>
 
-            <!-- RIGHT 65%: Top (Clock + BT/Widget | Music Card) + Bottom (Options Button) -->
+            <View
+                android:id="@+id/colSpeedSpacer"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="28"
+                android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- CLOCK + BT CONNECTED COLUMN (Middle in Classic · Left in Center Speed) -->
             <LinearLayout
+                android:id="@+id/colClockBt"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="65"
+                android:layout_marginEnd="14dp"
+                android:layout_weight="32.5"
                 android:orientation="vertical">
 
-                <!-- Upper Row: Middle Column (Clock + BT/Widget) + Right Music Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_marginBottom="12dp"
                     android:layout_weight="72"
-                    android:orientation="horizontal">
-
-                    <!-- MIDDLE COLUMN: Clock Card + BT Connected / NavRadio+ Widget Card -->
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginEnd="14dp"
-                        android:layout_weight="50"
-                        android:orientation="vertical">
+                    android:orientation="vertical">
 
                         <!-- Clock & Date Frosted Card -->
                         <LinearLayout
@@ -5055,14 +5141,29 @@ ${[
                                 </LinearLayout>
                             </FrameLayout>
                         </FrameLayout>
-                    </LinearLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="28" />
+            </LinearLayout>
+
+            <!-- RIGHT MEDIA COLUMN (Always Same Spot on the Right in Both Layouts) -->
+            <LinearLayout
+                android:id="@+id/colMedia"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="32.5"
+                android:orientation="vertical">
 
                     <!-- RIGHT HERO CARD: Shared Dynamic Bluetooth Music & NavRadio+ Card -->
                     <LinearLayout
                         android:id="@+id/rightMusicCard"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="50"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginBottom="12dp"
+                        android:layout_weight="72"
                         android:background="@drawable/bg_music_card"
                         android:gravity="center_horizontal"
                         android:orientation="vertical"
@@ -5195,7 +5296,6 @@ ${[
                                 android:src="@drawable/ic_media_next" />
                         </LinearLayout>
                     </LinearLayout>
-                </LinearLayout>
 
                 <!-- Lower 28% Spacer (Preserves Exact Card Size & Position) -->
                 <View
@@ -5413,7 +5513,7 @@ ${dockButtonsXml}
                 android:layout_weight="1"
                 android:background="@drawable/bg_settings_card"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="16dp">
 
                 <!-- Speedometer Units -->
                 <TextView
@@ -5422,12 +5522,12 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="SPEEDOMETER UNITS"
                     android:textColor="#B3FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:layout_marginTop="10dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -5442,7 +5542,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="km/h"
                         android:textColor="#FFFFFF"
-                        android:textSize="16sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5456,7 +5556,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="mph"
                         android:textColor="#FFFFFF"
-                        android:textSize="16sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -5465,19 +5565,69 @@ ${dockButtonsXml}
                     android:layout_height="0dp"
                     android:layout_weight="1" />
 
-                <!-- Left Hero Card -->
+                <!-- Home Layout -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
-                    android:text="LEFT HERO CARD"
+                    android:text="HOME LAYOUT"
                     android:textColor="#B3FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="8dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnLayoutClassic"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Classic"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnLayoutCenterSpeed"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Center Speed"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Speed Card View -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="SPEED CARD VIEW"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -5492,7 +5642,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Car &amp; Speed"
                         android:textColor="#FFFFFF"
-                        android:textSize="16sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5506,7 +5656,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="CoMaps PiP"
                         android:textColor="#FFFFFF"
-                        android:textSize="16sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -5522,12 +5672,12 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="CAR GRAPHIC"
                     android:textColor="#B3FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="8dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -5542,7 +5692,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Generic Car"
                         android:textColor="#FFFFFF"
-                        android:textSize="16sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5556,7 +5706,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Fusion"
                         android:textColor="#FFFFFF"
-                        android:textSize="16sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -5572,13 +5722,13 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="BOTTOM DOCK ICONS"
                     android:textColor="#B3FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <LinearLayout
                     android:id="@+id/btnOpenDockIcons"
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:layout_marginTop="10dp"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="6dp"
                     android:background="@drawable/bg_pill_inactive"
                     android:clickable="true"
                     android:focusable="true"

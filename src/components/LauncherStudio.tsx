@@ -319,6 +319,7 @@ export default function LauncherStudio({
     palette: DEFAULT_STOCK_PALETTE,
     leftCardMode: 'speedometer-road',
     carGraphic: 'generic',
+    homeLayout: 'classic',
     middleCardMode: 'bt-status',
     speedUnit: 'KMH',
     comapsPackage: 'app.comaps.google',
@@ -1038,7 +1039,12 @@ export default function LauncherStudio({
 
               {/* PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Card Area */}
               <div className="w-1/2 h-full relative flex gap-3 sm:gap-4 px-4 sm:px-5 pb-1.5 min-h-0 min-w-0 shrink-0">
-            {/* LEFT HERO CARD (~35% width): Stock Speedometer + Highway Car OR Live CoMaps PiP */}
+            {/* SPEED / CAR / MAP HERO COLUMN (Left in Classic · Middle in Center Speed) */}
+            <div
+              className={`w-[35%] flex flex-col gap-2.5 sm:gap-3 min-h-0 shrink-0 ${
+                launcherCfg.homeLayout === 'center-speed' ? 'order-2' : 'order-1'
+              }`}
+            >
             <div
               onClick={() => setSimSpeed((s) => (s === 0 ? 64 : s === 64 ? 105 : 0))}
               style={{
@@ -1048,7 +1054,9 @@ export default function LauncherStudio({
                     : palette.cardBg,
                 borderColor: `${palette.border}55`,
               }}
-              className="w-[35%] rounded-2xl border overflow-hidden relative flex flex-col justify-between shrink-0 cursor-pointer"
+              className={`${
+                launcherCfg.homeLayout === 'center-speed' ? 'flex-[72]' : 'flex-1'
+              } rounded-2xl border overflow-hidden relative flex flex-col justify-between min-h-0 cursor-pointer`}
             >
               {launcherCfg.leftCardMode === 'speedometer-road' ? (
                 <>
@@ -1146,13 +1154,18 @@ export default function LauncherStudio({
                 </>
               )}
             </div>
+            {launcherCfg.homeLayout === 'center-speed' && (
+              <div className="flex-[28] min-h-0" />
+            )}
+            </div>
 
-            {/* RIGHT 65% COLUMN: Upper 2-Card Row + Lower Options Button Row */}
-            <div className="flex-1 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0">
-              {/* Upper Row (~72%): Middle Stack (Clock + BT) & Right Music Card */}
-              <div className="flex-[72] flex gap-3 sm:gap-4 min-h-0 min-w-0">
-                {/* MIDDLE STACK: Clock Card + BT Connected / NavRadio+ Card */}
-                <div className="flex-1 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0">
+            {/* CLOCK + BT CONNECTED COLUMN (Middle in Classic · Left in Center Speed) */}
+            <div
+              className={`flex-1 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0 ${
+                launcherCfg.homeLayout === 'center-speed' ? 'order-1' : 'order-2'
+              }`}
+            >
+              <div className="flex-[72] flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0">
                   {/* Clock & Date Frosted Glass Card */}
                   <div
                     style={{
@@ -1214,8 +1227,12 @@ export default function LauncherStudio({
                       {simBtConnectedDevice ? 'BT Connected' : 'BT Disconnected'}
                     </div>
                   </button>
-                </div>
+              </div>
+              <div className="flex-[28] min-h-0" />
+            </div>
 
+            {/* RIGHT MEDIA COLUMN (Always Same Spot on the Right in Both Layouts) */}
+            <div className="flex-1 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0 order-3">
                 {/* RIGHT HERO CARD: Shared Dynamic Audio Card (Swipe left/right to switch BT Music ↔ NavRadio+) */}
                 <div
                   onPointerDown={(e) => {
@@ -1281,7 +1298,7 @@ export default function LauncherStudio({
                         : `linear-gradient(145deg, ${palette.accentSoft}B8 0%, ${palette.surfaceAlt}C8 100%)`,
                     borderColor: `${palette.border}55`,
                   }}
-                  className="flex-1 rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all select-none touch-pan-y"
+                  className="flex-[72] rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all select-none touch-pan-y"
                 >
                   {/* Translucent top-right watermark switches dynamically between Music & Radio */}
                   <div className="pointer-events-none absolute -top-5 -right-5 w-24 h-24 rounded-full bg-white/10 flex items-center justify-center">
@@ -1455,7 +1472,6 @@ export default function LauncherStudio({
                     </button>
                   </div>
                 </div>
-              </div>
 
               {/* Lower 28% Spacer (Preserves Exact Card Size & Position) */}
               <div className="flex-[28] min-h-0" />
@@ -1703,9 +1719,9 @@ export default function LauncherStudio({
                     backgroundColor: `${palette.cardBg}70`,
                     borderColor: `${palette.border}55`,
                   }}
-                  className="rounded-xl border p-3.5 flex flex-col justify-between gap-3"
+                  className="rounded-xl border p-3 flex flex-col justify-between gap-2 overflow-y-auto"
                 >
-                  <div className="space-y-1.5">
+                  <div className="space-y-1">
                     <div className="text-[11px] font-mono text-white/70">
                       SPEEDOMETER UNITS
                     </div>
@@ -1732,9 +1748,49 @@ export default function LauncherStudio({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-1">
                     <div className="text-[11px] font-mono text-white/70">
-                      LEFT HERO CARD
+                      HOME LAYOUT
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLauncherCfg((prev) => ({
+                            ...prev,
+                            homeLayout: 'classic',
+                          }))
+                        }
+                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          launcherCfg.homeLayout !== 'center-speed'
+                            ? 'bg-white text-indigo-950'
+                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                        }`}
+                      >
+                        Classic
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLauncherCfg((prev) => ({
+                            ...prev,
+                            homeLayout: 'center-speed',
+                          }))
+                        }
+                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          launcherCfg.homeLayout === 'center-speed'
+                            ? 'bg-white text-indigo-950'
+                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                        }`}
+                      >
+                        Center Speed
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-mono text-white/70">
+                      SPEED CARD VIEW
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
