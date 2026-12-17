@@ -1746,7 +1746,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
         private const val KEY_THEME_ID = "launcher_theme_id"
         private const val KEY_GITHUB_REPO = "launcher_github_repo"
-        private const val KEY_FORCE_PIP_ANYWAY = "launcher_force_pip_anyway"
+        private const val KEY_NAV_LAUNCH_MODE = "launcher_nav_launch_mode"
+        private const val NAV_MODE_IN_CARD = "in_card"
+        private const val NAV_MODE_FULLSCREEN = "fullscreen"
+        private const val NAV_MODE_WINDOW = "window"
         private const val WINDOWING_MODE_FREEFORM = 5
         private const val DRAWER_SENTINEL = "__APP_DRAWER__"
         private const val LAUNCHER_SETTINGS_SENTINEL = "__LAUNCHER_SETTINGS__"
@@ -1809,6 +1812,7 @@ ${kotlinThemePresets}
     private lateinit var imgCarRoad: ImageView
     private lateinit var mapView: MapView
     private lateinit var btnBackToCarView: LinearLayout
+    private lateinit var btnOpenCoMapsFull: LinearLayout
     private lateinit var txtSpeed: TextView
     private lateinit var txtSpeedUnit: TextView
     private lateinit var txtClock: TextView
@@ -1857,6 +1861,7 @@ ${kotlinThemePresets}
     private var lastArtKey = ""
     private var useMph = USE_MPH
     private var showMapCard = DEFAULT_SHOW_MAP
+    private var navLaunchMode = NAV_MODE_IN_CARD
     private var carGraphic = DEFAULT_CAR_GRAPHIC
     private var currentThemeId = DEFAULT_THEME_ID
     private var selectedIconPickerSlot = 0
@@ -1940,6 +1945,7 @@ ${kotlinThemePresets}
         imgCarRoad = findViewById(R.id.imgCarRoad)
         mapView = findViewById(R.id.osmMapView)
         btnBackToCarView = findViewById(R.id.btnBackToCarView)
+        btnOpenCoMapsFull = findViewById(R.id.btnOpenCoMapsFull)
         txtSpeed = findViewById(R.id.txtGpsSpeed)
         txtSpeedUnit = findViewById(R.id.txtGpsUnit)
         txtClock = findViewById(R.id.txtClockTime)
@@ -2043,6 +2049,7 @@ ${kotlinThemePresets}
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         useMph = prefs.getBoolean(KEY_USE_MPH, USE_MPH)
         showMapCard = prefs.getBoolean(KEY_SHOW_MAP, DEFAULT_SHOW_MAP)
+        navLaunchMode = prefs.getString(KEY_NAV_LAUNCH_MODE, NAV_MODE_IN_CARD) ?: NAV_MODE_IN_CARD
         carGraphic = prefs.getString(KEY_CAR_GRAPHIC, DEFAULT_CAR_GRAPHIC) ?: DEFAULT_CAR_GRAPHIC
         currentThemeId = prefs.getString(KEY_THEME_ID, DEFAULT_THEME_ID) ?: DEFAULT_THEME_ID
         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
@@ -2174,9 +2181,23 @@ ${kotlinThemePresets}
         val mapVis = if (showMapCard) View.VISIBLE else View.GONE
         mapView.visibility = mapVis
         btnBackToCarView.visibility = mapVis
+        btnOpenCoMapsFull.visibility = mapVis
+        txtLeftCardHint.visibility = if (showMapCard) View.GONE else View.VISIBLE
+    }
+
+    private fun showInCardMap() {
+        isCoMapsPipActive = false
+        showMapCard = true
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SHOW_MAP, true)
+            .apply()
+        syncLeftCardVisibility()
+        syncSettingsOverlayUi()
     }
 
     private fun returnToCarAndSpeedView(bringHomeToFront: Boolean = true) {
+        val wasFloating = isCoMapsPipActive
         isCoMapsPipActive = false
         showMapCard = false
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -2184,9 +2205,10 @@ ${kotlinThemePresets}
             .putBoolean(KEY_SHOW_MAP, false)
             .apply()
         syncLeftCardVisibility()
+        syncSettingsOverlayUi()
 
-        if (bringHomeToFront) {
-            // Bring the launcher home task back over CoMaps PiP while keeping CoMaps running in the background
+        if (bringHomeToFront && wasFloating) {
+            // Bring the launcher home task back over a floating CoMaps window while keeping CoMaps running
             try {
                 val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)
@@ -2207,10 +2229,30 @@ ${kotlinThemePresets}
     }
 
     private fun toggleCoMapsPipFromDock() {
-        if (isCoMapsPipActive || showMapCard) {
-            returnToCarAndSpeedView(bringHomeToFront = true)
-        } else {
-            launchCoMaps(freeformCardBounds = true)
+        if (workspacePager.currentPage != 1) {
+            workspacePager.snapToPage(1, smooth = true)
+        }
+        when (navLaunchMode) {
+            NAV_MODE_IN_CARD -> {
+                if (showMapCard || isCoMapsPipActive) {
+                    returnToCarAndSpeedView(bringHomeToFront = true)
+                } else {
+                    showInCardMap()
+                }
+            }
+            NAV_MODE_FULLSCREEN -> {
+                launchCoMaps(freeformCardBounds = false)
+            }
+            NAV_MODE_WINDOW -> {
+                if (isCoMapsPipActive || showMapCard) {
+                    returnToCarAndSpeedView(bringHomeToFront = true)
+                } else {
+                    launchCoMaps(freeformCardBounds = true)
+                }
+            }
+            else -> {
+                if (showMapCard) returnToCarAndSpeedView(bringHomeToFront = false) else showInCardMap()
+            }
         }
     }
 
@@ -2225,10 +2267,21 @@ ${kotlinThemePresets}
             returnToCarAndSpeedView(bringHomeToFront = true)
         }
 
-        // Tap left card to launch CoMaps inside the left-card PiP bounds (long-press for full screen)
+        // Bottom pill shown ONLY on the map view to open full-screen CoMaps turn-by-turn navigation
+        btnOpenCoMapsFull.setOnClickListener {
+            launchCoMaps(freeformCardBounds = false)
+        }
+
+        // Tap left card according to Nav Mode (long-press always opens CoMaps full screen)
         val leftCard = findViewById<FrameLayout>(R.id.leftHeroCard)
         leftCard.setOnClickListener {
-            launchCoMaps(freeformCardBounds = true)
+            when (navLaunchMode) {
+                NAV_MODE_IN_CARD -> {
+                    if (!showMapCard) showInCardMap()
+                }
+                NAV_MODE_WINDOW -> launchCoMaps(freeformCardBounds = true)
+                else -> launchCoMaps(freeformCardBounds = false)
+            }
         }
         leftCard.setOnLongClickListener {
             launchCoMaps(freeformCardBounds = false)
@@ -2298,8 +2351,7 @@ ${kotlinThemePresets}
                     current == BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
                     current == "app.comaps.google" || current == "app.comaps.fdroid" ||
                         current.startsWith("app.comaps.google/") || current.startsWith("app.comaps.fdroid/") -> {
-                        workspacePager.snapToPage(1, smooth = true)
-                        launchCoMaps(freeformCardBounds = true)
+                        launchCoMaps(freeformCardBounds = false)
                     }
                     else -> launchPackage(current)
                 }
@@ -2576,72 +2628,62 @@ ${kotlinThemePresets}
     }
 
     private fun isFreeformSupportEnabled(): Boolean {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_FORCE_PIP_ANYWAY, false)) return true
         return try {
-            val freeform = Settings.Global.getInt(contentResolver, "enable_freeform_support", 0) == 1
-            val devResizable = Settings.Global.getInt(contentResolver, "force_resizable_activities", 0) == 1
-            freeform || devResizable
+            Settings.Global.getInt(contentResolver, "enable_freeform_support", 0) == 1
         } catch (_: Exception) {
             false
         }
     }
 
     private fun refreshPipHintUi() {
-        val pipReady = isFreeformSupportEnabled()
-        txtLeftCardHint.text = if (pipReady) "Tap for CoMaps PiP" else "Tap for CoMaps"
-        btnPipSetup.text = if (pipReady) "PiP Ready ✓" else "PiP Setup"
-        stylePillButton(btnPipSetup, pipReady)
+        txtLeftCardHint.text = when (navLaunchMode) {
+            NAV_MODE_IN_CARD -> "Tap for Map · Hold for CoMaps"
+            NAV_MODE_WINDOW -> "Tap for CoMaps Window"
+            else -> "Tap for CoMaps"
+        }
+        btnPipSetup.text = when (navLaunchMode) {
+            NAV_MODE_IN_CARD -> "Nav: In-Card"
+            NAV_MODE_WINDOW -> "Nav: Window"
+            else -> "Nav: Full"
+        }
+        stylePillButton(btnPipSetup, false)
     }
 
     private fun showPipSetupDialog() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val systemFreeform = try {
-            Settings.Global.getInt(contentResolver, "enable_freeform_support", 0) == 1 ||
-                Settings.Global.getInt(contentResolver, "force_resizable_activities", 0) == 1
-        } catch (_: Exception) {
-            false
-        }
-        val forceAnyway = prefs.getBoolean(KEY_FORCE_PIP_ANYWAY, false)
-        val statusLine = when {
-            systemFreeform -> "Status: Android Freeform PiP is ENABLED on this head unit."
-            forceAnyway -> "Status: Forced PiP mode is ON (Android Freeform flag not detected)."
-            else -> "Status: Freeform PiP is NOT set up yet. CoMaps opens cleanly full-screen so it won't cover other cards."
-        }
-        val msg = "\$statusLine\\n\\n" +
-            "To fit CoMaps strictly inside the left card:\\n" +
-            "1. Open Android Developer Options below.\\n" +
-            "2. Turn ON 'Enable freeform windows' and 'Force activities to be resizable'.\\n" +
-            "3. Reboot the head unit once.\\n\\n" +
-            "(Or switch Left Hero Card to 'CoMaps PiP' for the built-in clipped map with zero setup.)"
+        val modes = arrayOf(
+            "In-Card Live Map (Recommended — no window bar)",
+            "CoMaps Full Screen (Clean full-screen nav)",
+            "CoMaps Floating Window (Android Freeform)"
+        )
+        val modeKeys = arrayOf(NAV_MODE_IN_CARD, NAV_MODE_FULLSCREEN, NAV_MODE_WINDOW)
+        val checkedIdx = modeKeys.indexOf(navLaunchMode).coerceAtLeast(0)
 
         AlertDialog.Builder(this)
-            .setTitle("CoMaps Left-Card PiP Setup")
-            .setMessage(msg)
-            .setPositiveButton("Open Developer Options") { _, _ ->
+            .setTitle("Navigation Button Mode")
+            .setSingleChoiceItems(modes, checkedIdx) { dialog, which ->
+                navLaunchMode = modeKeys[which]
+                prefs.edit().putString(KEY_NAV_LAUNCH_MODE, navLaunchMode).apply()
+                refreshPipHintUi()
+                if (navLaunchMode == NAV_MODE_WINDOW && !isFreeformSupportEnabled()) {
+                    Toast.makeText(
+                        this,
+                        "Tip: Android Freeform shows a floating window; CoMaps does not support native Android PiP.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                dialog.dismiss()
+            }
+            .setNeutralButton("Android Dev Options") { _, _ ->
                 try {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
                 } catch (_: Exception) {
-                    Toast.makeText(
-                        this,
-                        "Unlock Developer Options in About Device → tap Build Number 7 times",
-                        Toast.LENGTH_LONG
-                    ).show()
                     try {
                         startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
                     } catch (_: Exception) {
                         startActivity(Intent(Settings.ACTION_SETTINGS))
                     }
                 }
-            }
-            .setNeutralButton(if (forceAnyway) "Use Safe Auto Mode" else "Try PiP Bounds Anyway") { _, _ ->
-                prefs.edit().putBoolean(KEY_FORCE_PIP_ANYWAY, !forceAnyway).apply()
-                refreshPipHintUi()
-                Toast.makeText(
-                    this,
-                    if (!forceAnyway) "Forced card-bounded PiP enabled" else "Safe auto mode restored (full screen until Freeform is enabled)",
-                    Toast.LENGTH_SHORT
-                ).show()
             }
             .setNegativeButton("Close", null)
             .show()
@@ -3279,22 +3321,6 @@ ${kotlinThemePresets}
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         if (freeformCardBounds && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            if (!isFreeformSupportEnabled()) {
-                // Freeform / PiP is not enabled on this unit yet: open cleanly full-screen
-                // instead of spawning an unclamped window that covers parts of the launcher.
-                isCoMapsPipActive = false
-                Toast.makeText(
-                    this,
-                    "CoMaps opened full screen — tap Options → PiP Setup to fit inside the left card",
-                    Toast.LENGTH_SHORT
-                ).show()
-                try {
-                    startActivity(intent)
-                } catch (_: Exception) {
-                }
-                return
-            }
-
             if (workspacePager.currentPage != 1) {
                 workspacePager.snapToPage(1, smooth = false)
                 workspacePager.post { launchCoMaps(freeformCardBounds = true) }
@@ -3874,15 +3900,48 @@ ${[
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- Bottom pill shown ONLY on the In-Card Map view to open CoMaps full-screen -->
+                <LinearLayout
+                    android:id="@+id/btnOpenCoMapsFull"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:layout_marginBottom="14dp"
+                    android:background="@drawable/bg_map_overlay_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:visibility="${cfg.leftCardMode === 'comaps-map' ? 'visible' : 'gone'}">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:contentDescription="Open CoMaps"
+                        android:src="@drawable/ic_dock_navigation" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="Open CoMaps"
+                        android:textColor="@color/launcher_text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
                 <TextView
                     android:id="@+id/txtLeftCardHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|center_horizontal"
                     android:layout_marginBottom="16dp"
-                    android:text="Tap for CoMaps"
+                    android:text="Tap for Map · Hold for CoMaps"
                     android:textColor="@color/launcher_text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    android:visibility="${cfg.leftCardMode === 'comaps-map' ? 'gone' : 'visible'}" />
             </FrameLayout>
 
             <!-- RIGHT 65%: Top (Clock + BT/Widget | Music Card) + Bottom (Quick App Shortcut Row) -->
@@ -4952,7 +5011,7 @@ ${dockButtonsXml}
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:text="PiP Setup"
+                android:text="Nav: In-Card"
                 android:textColor="#E6FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
