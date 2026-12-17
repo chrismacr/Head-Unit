@@ -2608,11 +2608,11 @@ ${kotlinThemePresets}
             forceAnyway -> "Status: Forced PiP mode is ON (Android Freeform flag not detected)."
             else -> "Status: Freeform PiP is NOT set up yet. CoMaps opens cleanly full-screen so it won't cover other cards."
         }
-        val msg = "\$statusLine\n\n" +
-            "To fit CoMaps strictly inside the left card:\n" +
-            "1. Open Android Developer Options below.\n" +
-            "2. Turn ON 'Enable freeform windows' and 'Force activities to be resizable'.\n" +
-            "3. Reboot the head unit once.\n\n" +
+        val msg = "\$statusLine\\n\\n" +
+            "To fit CoMaps strictly inside the left card:\\n" +
+            "1. Open Android Developer Options below.\\n" +
+            "2. Turn ON 'Enable freeform windows' and 'Force activities to be resizable'.\\n" +
+            "3. Reboot the head unit once.\\n\\n" +
             "(Or switch Left Hero Card to 'CoMaps PiP' for the built-in clipped map with zero setup.)"
 
         AlertDialog.Builder(this)
