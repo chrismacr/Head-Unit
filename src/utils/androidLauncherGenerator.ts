@@ -2016,8 +2016,7 @@ data class ThemePreset(
  * - Left Hero Card: Live GPS Speedometer + OpenStreetMap / 1-Tap Freeform CoMaps PiP
  * - Middle Column: Large Clock & Date Card + BT Connected / NavRadio+ Widget Card
  * - Right Hero Card: Bluetooth Media Player with Automatic Album Art Lookup & Circular Controls
- * - Quick Shortcut Row: Customizable App Icons + "+" Slot
- * - Bottom Dock: 7 Customizable Icon-Only Buttons (Long-Press any icon to reassign!)
+ * - Bottom Dock: 7 Customizable Icon-Only Buttons + Launcher Options Button
  */
 class MainActivity : AppCompatActivity(), LocationListener {
 
@@ -2030,7 +2029,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_BOUND_WIDGET_ID = "bound_widget_id"
         private const val KEY_DOCK_PREFIX = "dock_slot_pkg_"
         private const val KEY_DOCK_ICON_PREFIX = "dock_slot_icon_"
-        private const val KEY_SHORTCUT_PREFIX = "quick_shortcut_pkg_"
         private const val KEY_OBD_DEVICE_ADDR = "obd_device_addr"
         private const val KEY_OBD_DEVICE_NAME = "obd_device_name"
         private const val KEY_USE_MPH = "launcher_use_mph"
@@ -2066,13 +2064,6 @@ ${kotlinMaterialIconEntries}
 ${kotlinThemePresets}
     )
 
-    private val defaultQuickShortcuts = listOf(
-        BT_MUSIC_SENTINEL,
-        "com.zjinnova.zlink",
-        "${cfg.radioPackage}",
-        LAUNCHER_SETTINGS_SENTINEL
-    )
-
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var rootWallpaper: FrameLayout
@@ -2091,7 +2082,6 @@ ${kotlinThemePresets}
     private lateinit var middleStatusCard: FrameLayout
     private lateinit var rightMusicCard: LinearLayout
     private lateinit var bottomDockBar: LinearLayout
-    private lateinit var quickSlotAddBox: TextView
     private lateinit var widgetContainer: FrameLayout
     private lateinit var imgCarRoad: ImageView
     private lateinit var mapView: MapView
@@ -2135,8 +2125,6 @@ ${kotlinThemePresets}
     private lateinit var iconSlotImgs: List<ImageView>
     private lateinit var iconSlotNums: List<TextView>
     private lateinit var dockButtons: List<ImageButton>
-    private lateinit var quickShortcutIcons: List<ImageView>
-    private lateinit var quickShortcutLabels: List<TextView>
 
     private var carMarker: Marker? = null
     private var lastLocation: Location? = null
@@ -2238,7 +2226,6 @@ ${kotlinThemePresets}
         middleStatusCard = findViewById(R.id.middleStatusCard)
         rightMusicCard = findViewById(R.id.rightMusicCard)
         bottomDockBar = findViewById(R.id.bottomDockBar)
-        quickSlotAddBox = findViewById(R.id.quickSlotAddBox)
         widgetContainer = findViewById(R.id.widgetHostContainer)
         imgCarRoad = findViewById(R.id.imgCarRoad)
         mapView = findViewById(R.id.osmMapView)
@@ -2331,19 +2318,6 @@ ${kotlinThemePresets}
             findViewById(R.id.dockSlot6)
         )
 
-        quickShortcutIcons = listOf(
-            findViewById(R.id.quickIcon0),
-            findViewById(R.id.quickIcon1),
-            findViewById(R.id.quickIcon2),
-            findViewById(R.id.quickIcon3)
-        )
-        quickShortcutLabels = listOf(
-            findViewById(R.id.quickLabel0),
-            findViewById(R.id.quickLabel1),
-            findViewById(R.id.quickLabel2),
-            findViewById(R.id.quickLabel3)
-        )
-
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         useMph = prefs.getBoolean(KEY_USE_MPH, USE_MPH)
         showMapCard = prefs.getBoolean(KEY_SHOW_MAP, DEFAULT_SHOW_MAP)
@@ -2361,7 +2335,6 @@ ${kotlinThemePresets}
         setupLeftCard()
         setupWidgetHost()
         setupMediaControls()
-        setupQuickShortcuts()
         setupLeftPage()
         setupCustomizableDock()
         setupAppDrawer()
@@ -2589,43 +2562,6 @@ ${kotlinThemePresets}
         leftCard.setOnLongClickListener {
             launchCoMaps(freeformCardBounds = false)
             true
-        }
-    }
-
-    private fun setupQuickShortcuts() {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val containers = listOf<View>(
-            findViewById(R.id.quickSlot0),
-            findViewById(R.id.quickSlot1),
-            findViewById(R.id.quickSlot2),
-            findViewById(R.id.quickSlot3)
-        )
-        containers.forEachIndexed { idx, container ->
-            val pkg = prefs.getString("\$KEY_SHORTCUT_PREFIX\$idx", defaultQuickShortcuts[idx])
-                ?: defaultQuickShortcuts[idx]
-            bindQuickShortcutVisual(idx, pkg)
-            container.setOnClickListener {
-                val current = prefs.getString("\$KEY_SHORTCUT_PREFIX\$idx", defaultQuickShortcuts[idx])
-                    ?: defaultQuickShortcuts[idx]
-                when (current) {
-                    LAUNCHER_SETTINGS_SENTINEL -> showLauncherSettingsDialog()
-                    BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
-                    else -> launchPackage(current)
-                }
-            }
-            container.setOnLongClickListener {
-                showAppPickerForKey("\$KEY_SHORTCUT_PREFIX\$idx", "Shortcut #\${idx + 1}") { chosen ->
-                    bindQuickShortcutVisual(idx, chosen)
-                }
-                true
-            }
-        }
-
-        // "+" button lets user customize the 3rd shortcut slot or open App Drawer
-        findViewById<View>(R.id.quickSlotAdd).setOnClickListener {
-            showAppPickerForKey("\${KEY_SHORTCUT_PREFIX}2", "Add Quick App Shortcut") { chosen ->
-                bindQuickShortcutVisual(2, chosen)
-            }
         }
     }
 
@@ -3020,9 +2956,7 @@ ${kotlinThemePresets}
                 editor.remove("\$KEY_DOCK_PREFIX\$i")
                 editor.remove("\$KEY_DOCK_ICON_PREFIX\$i")
             }
-            for (i in 0..3) editor.remove("\$KEY_SHORTCUT_PREFIX\$i")
             editor.apply()
-            setupQuickShortcuts()
             setupCustomizableDock()
             refreshIconPickerOverlayUi()
         }
@@ -3181,8 +3115,6 @@ ${kotlinThemePresets}
         clockCard.background = makeGlassCard(18f)
         middleStatusCard.background = makeGlassCard(18f)
         obdGaugeCards.forEach { it.background = makeGlassCard(18f) }
-        quickShortcutIcons.forEach { it.background = makeGlassCard(16f) }
-        quickSlotAddBox.background = makeGlassCard(16f)
 
         rightMusicCard.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -3475,45 +3407,6 @@ ${kotlinThemePresets}
         }
     }
 
-    private fun bindQuickShortcutVisual(idx: Int, pkg: String) {
-        val iconView = quickShortcutIcons[idx]
-        val labelView = quickShortcutLabels[idx]
-        if (pkg == LAUNCHER_SETTINGS_SENTINEL) {
-            iconView.setImageResource(R.drawable.ic_dock_settings)
-            labelView.text = "Options"
-            return
-        }
-        if (pkg == BT_MUSIC_SENTINEL) {
-            val btMusic = findBtMusicActivity()
-            if (btMusic != null) {
-                iconView.setImageDrawable(btMusic.loadIcon(packageManager))
-                labelView.text = btMusic.loadLabel(packageManager)
-            } else {
-                iconView.setImageResource(R.drawable.ic_dock_music)
-                labelView.text = "BT Music"
-            }
-            return
-        }
-        if (pkg.contains('/')) {
-            val parts = pkg.split('/', limit = 2)
-            try {
-                val actInfo = packageManager.getActivityInfo(ComponentName(parts[0], parts[1]), 0)
-                iconView.setImageDrawable(actInfo.loadIcon(packageManager))
-                labelView.text = actInfo.loadLabel(packageManager)
-                return
-            } catch (_: Exception) {
-            }
-        }
-        try {
-            val info = packageManager.getApplicationInfo(pkg, 0)
-            iconView.setImageDrawable(packageManager.getApplicationIcon(info))
-            labelView.text = packageManager.getApplicationLabel(info)
-        } catch (_: Exception) {
-            iconView.setImageResource(R.drawable.ic_dock_apps)
-            labelView.text = pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
-        }
-    }
-
     private fun setupCustomizableDock() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         dockButtons.forEachIndexed { idx, btn ->
@@ -3546,6 +3439,11 @@ ${kotlinThemePresets}
                 showDockSlotOptionsDialog(idx, btn, fallback)
                 true
             }
+        }
+
+        // Dedicated Launcher Options button in the bottom dock (same size as dock icons)
+        findViewById<ImageButton>(R.id.btnLauncherOptions).setOnClickListener {
+            showLauncherSettingsDialog()
         }
     }
 
@@ -4596,7 +4494,7 @@ ${[
                     android:visibility="${cfg.leftCardMode === 'comaps-map' ? 'gone' : 'visible'}" />
             </FrameLayout>
 
-            <!-- RIGHT 65%: Top (Clock + BT/Widget | Music Card) + Bottom (Quick App Shortcut Row) -->
+            <!-- RIGHT 65%: Top (Clock + BT/Widget | Music Card) + Bottom (Options Button) -->
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -4886,7 +4784,7 @@ ${[
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Lower Quick App Shortcut Row (4 Apps + "+" Customize Button) -->
+                <!-- Lower Row: Options Button in Original Rightmost Spot (Same Size as Bottom Dock Icons) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
@@ -4894,145 +4792,27 @@ ${[
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <LinearLayout
-                        android:id="@+id/quickSlot0"
+                    <View
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
+                        android:layout_weight="4" />
 
-                        <ImageView
-                            android:id="@+id/quickIcon0"
-                            android:layout_width="50dp"
-                            android:layout_height="50dp"
-                            android:background="@drawable/bg_glass_card"
-                            android:padding="10dp"
-                            android:src="@drawable/ic_dock_bluetooth" />
-
-                        <TextView
-                            android:id="@+id/quickLabel0"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="BT Music"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/quickSlot1"
+                    <FrameLayout
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
+                        android:layout_weight="1">
 
-                        <ImageView
-                            android:id="@+id/quickIcon1"
-                            android:layout_width="50dp"
-                            android:layout_height="50dp"
-                            android:background="@drawable/bg_glass_card"
-                            android:padding="10dp"
-                            android:src="@drawable/ic_dock_carlink" />
-
-                        <TextView
-                            android:id="@+id/quickLabel1"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="ZLINK5"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/quickSlot2"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-
-                        <ImageView
-                            android:id="@+id/quickIcon2"
-                            android:layout_width="50dp"
-                            android:layout_height="50dp"
-                            android:background="@drawable/bg_glass_card"
-                            android:padding="10dp"
-                            android:src="@drawable/ic_dock_radio" />
-
-                        <TextView
-                            android:id="@+id/quickLabel2"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="NavRadio+"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/quickSlotAdd"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/quickSlotAddBox"
-                            android:layout_width="50dp"
-                            android:layout_height="50dp"
-                            android:background="@drawable/bg_glass_card"
-                            android:gravity="center"
-                            android:text="+"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="26sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="Add App"
-                            android:textColor="@color/launcher_text_secondary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/quickSlot3"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-
-                        <ImageView
-                            android:id="@+id/quickIcon3"
-                            android:layout_width="50dp"
-                            android:layout_height="50dp"
-                            android:background="@drawable/bg_glass_card"
-                            android:padding="10dp"
+                        <ImageButton
+                            android:id="@+id/btnLauncherOptions"
+                            android:layout_width="88dp"
+                            android:layout_height="88dp"
+                            android:layout_gravity="center"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="Launcher Options"
+                            android:padding="16dp"
+                            android:scaleType="fitCenter"
                             android:src="@drawable/ic_dock_settings" />
-
-                        <TextView
-                            android:id="@+id/quickLabel3"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:gravity="center"
-                            android:maxLines="1"
-                            android:text="Options"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
+                    </FrameLayout>
                 </LinearLayout>
             </LinearLayout>
                 </LinearLayout>
@@ -6031,8 +5811,8 @@ Custom automotive Android Home Launcher built to match your **1280×720 stock co
 - **Car & Speedometer / CoMaps PiP** inside the left hero card (choose between Generic Car and Fusion in Launcher Settings; tap for CoMaps split-window, long-press for full screen)
 - **Shared Dynamic Bluetooth Music + NavRadio+ Card** on the right that automatically switches based on whichever audio source is playing
 - **BT Connected Card** in the middle that launches your head unit's Bluetooth connection app
-- **Built-in Launcher Settings** from the Settings quick shortcut (toggle km/h vs mph, switch left card mode, grant Media/NavRadio+ access, reset dock)
-- **7 Customizable Bottom Icon Dock Buttons** (tap to launch, **long-press any icon on the head unit to assign any installed app**)
+- **Built-in Launcher Settings** from the Options button on the right end of the bottom dock (toggle km/h vs mph, switch left card mode, grant Media/NavRadio+ access, reset dock)
+- **7 Customizable Bottom Icon Dock Buttons + Launcher Options** (tap to launch, **long-press any of the 7 app icons on the head unit to assign any installed app**)
 
 ## Build a Versioned Installable \`.apk\` on GitHub (No PC Required)
 1. Unzip this folder and push/upload the files to a repository on [github.com](https://github.com).

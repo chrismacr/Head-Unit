@@ -24,7 +24,6 @@ import {
   Wifi,
   MapPin,
   Car,
-  Plus,
   Home,
   Undo2,
   Layers,
@@ -535,7 +534,7 @@ export default function LauncherStudio({
             Stock-Style 1280×720 UIS8581A Car Launcher Builder
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
-            Modeled directly after your head unit photo—cobalt-violet frosted glass cards, left speedometer/CoMaps hero panel, center clock + BT/NavRadio+ slot, right circular media card with automatic BT album art, quick app shortcuts, and 7 customizable bottom dock icons.
+            Modeled directly after your head unit photo—cobalt-violet frosted glass cards, left speedometer/CoMaps hero panel, center clock + BT Connected slot, right media card with swipeable BT Music &amp; NavRadio+, and a bottom dock with 7 customizable icons plus Launcher Options.
           </p>
         </div>
 
@@ -1058,9 +1057,9 @@ export default function LauncherStudio({
               )}
             </div>
 
-            {/* RIGHT 65% COLUMN: Upper 2-Card Row + Lower Quick App Shortcuts Row */}
+            {/* RIGHT 65% COLUMN: Upper 2-Card Row + Lower Options Button Row */}
             <div className="flex-1 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0">
-              {/* Upper Row (~72%): Middle Stack (Clock + BT/NavRadio) & Right Music Card */}
+              {/* Upper Row (~72%): Middle Stack (Clock + BT) & Right Music Card */}
               <div className="flex-[72] flex gap-3 sm:gap-4 min-h-0 min-w-0">
                 {/* MIDDLE STACK: Clock Card + BT Connected / NavRadio+ Card */}
                 <div className="flex-1 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0">
@@ -1356,69 +1355,17 @@ export default function LauncherStudio({
                 </div>
               </div>
 
-              {/* Lower Quick App Shortcuts Strip (matches BT Mus..., ZLINK5, NavRa..., +, App) */}
+              {/* Lower Row: Options Button in Original Rightmost Spot (Same Size as Bottom Dock Icons) */}
               <div className="flex-[28] grid grid-cols-5 gap-2 items-center min-h-0">
-                {[
-                  {
-                    label: 'BT Mus...',
-                    bg: 'from-sky-400 to-cyan-500',
-                    icon: <Bluetooth className="w-4 h-4 sm:w-5 sm:h-5 text-white" />,
-                  },
-                  {
-                    label: 'ZLINK5',
-                    bg: 'from-indigo-400 to-blue-600',
-                    icon: <Smartphone className="w-4 h-4 sm:w-5 sm:h-5 text-white" />,
-                  },
-                  {
-                    label: 'NavRa...',
-                    bg: 'from-teal-400 to-emerald-600',
-                    icon: <Radio className="w-4 h-4 sm:w-5 sm:h-5 text-white" />,
-                  },
-                  {
-                    label: 'Add App',
-                    bg: '',
-                    isAdd: true,
-                    icon: <Plus className="w-5 h-5 text-white/90" />,
-                  },
-                  {
-                    label: 'Options',
-                    bg: 'from-violet-500 to-indigo-700',
-                    icon: <Settings className="w-4 h-4 sm:w-5 sm:h-5 text-white" />,
-                  },
-                ].map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => {
-                      if (item.isAdd) {
-                        setSimDrawerOpen(true);
-                      } else if (item.label === 'NavRa...') {
-                        setSimMediaSource('navradio');
-                        setSimPlaying(true);
-                      } else if (item.label === 'BT Mus...') {
-                        setSimMediaSource('bluetooth');
-                        setSimPlaying(true);
-                        setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
-                      } else if (item.label === 'Options') {
-                        setSimSettingsOpen(true);
-                      }
-                    }}
-                    className="flex flex-col items-center justify-center gap-1 cursor-pointer group min-w-0"
-                  >
-                    <div
-                      className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shadow-sm transition-transform group-hover:scale-105 shrink-0 ${
-                        item.isAdd
-                          ? 'bg-white/10 border border-dashed border-white/35'
-                          : `bg-gradient-to-br ${item.bg} border border-white/25`
-                      }`}
-                    >
-                      {item.icon}
-                    </div>
-                    <span className="text-[10px] sm:text-[11px] text-white/90 text-center leading-tight truncate whitespace-nowrap max-w-full">
-                      {item.label}
-                    </span>
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  title="Options — Open Launcher Settings"
+                  aria-label="Options"
+                  onClick={() => setSimSettingsOpen(true)}
+                  className="col-start-5 h-full flex items-center justify-center text-white/95 hover:text-white hover:scale-110 transition-all cursor-pointer"
+                >
+                  {renderDockIcon('settings', 'w-7 h-7 sm:w-9 sm:h-9')}
+                </button>
               </div>
             </div>
             </div>
