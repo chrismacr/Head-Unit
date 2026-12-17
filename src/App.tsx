@@ -39,7 +39,7 @@ import {
 } from './utils/adbGenerator';
 import LauncherStudio from './components/LauncherStudio';
 
-type ActiveSection = 'launcher' | 'wizard' | 'root' | 'parser' | 'matrix' | 'pins' | 'troubleshooting';
+type ActiveSection = 'launcher' | 'extractor' | 'wizard' | 'root' | 'parser' | 'matrix' | 'pins' | 'troubleshooting';
 
 const STORAGE_KEY = 'uis8581a_extractor_state_v2';
 
@@ -193,8 +193,8 @@ export default function App() {
           UIS8581A APK Extractor
         </a>
 
-        {/* Zone 2: 5 clean single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400">
+        {/* Zone 2: Clean single-line text navigation tabs */}
+        <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-slate-400">
           <button
             type="button"
             onClick={() => setActiveSection('launcher')}
@@ -205,6 +205,17 @@ export default function App() {
             }`}
           >
             1280×720 Launcher
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection('extractor')}
+            className={`hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 pb-0.5 cursor-pointer ${
+              activeSection === 'extractor'
+                ? 'text-slate-900 dark:text-white underline underline-offset-8 decoration-amber-500 decoration-2'
+                : ''
+            }`}
+          >
+            APK Extractor
           </button>
           <button
             type="button"
@@ -252,8 +263,16 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Theme toggle + Export Script */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setDarkMode(!darkMode)}
+            aria-label="Toggle color theme"
+            className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
           <button
             type="button"
             onClick={handleDownloadScript}
@@ -265,231 +284,15 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Workspace Layout: Left Configuration Sidebar + Main Viewport */}
-      <div className="flex-1 max-w-[1440px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Configuration Sidebar (3 cols on 1440px desktop) */}
-        <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-6 flex flex-col justify-between gap-6">
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-display">
-                  Head Unit Connection
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Unisoc UIS8581A · Octa-Core A55
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDarkMode(!darkMode)}
-                aria-label="Toggle color theme"
-                className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-            </div>
-
-            {/* UIS8581A Vendor Variant Selector */}
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                UIS8581A Firmware Platform
-              </label>
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
-                {(
-                  [
-                    { id: 'hcn', label: 'HCN (com.hcn.*)' },
-                    { id: 'fyt', label: 'FYT (Mekede/Teyes)' },
-                    { id: 'topway', label: 'Topway (TS18)' },
-                    { id: 'jitu', label: 'Jitu / QF001' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleVendorChange(item.id)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap truncate cursor-pointer ${
-                      config.vendor === item.id
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-amber-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Wi-Fi IP Address & Port */}
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="col-span-2 space-y-1.5">
-                <label
-                  htmlFor="hu-ip"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Head Unit Wi-Fi IP
-                </label>
-                <input
-                  id="hu-ip"
-                  type="text"
-                  value={config.ipAddress}
-                  onChange={(e) =>
-                    setConfig((prev) => ({ ...prev, ipAddress: e.target.value }))
-                  }
-                  placeholder="192.168.1.142"
-                  className={`w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border ${
-                    ipValid
-                      ? 'border-slate-200 dark:border-slate-800 focus:border-amber-500'
-                      : 'border-rose-500 focus:border-rose-500'
-                  } text-slate-900 dark:text-slate-100 focus:outline-none`}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="hu-port"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  ADB Port
-                </label>
-                <input
-                  id="hu-port"
-                  type="text"
-                  value={config.port}
-                  onChange={(e) =>
-                    setConfig((prev) => ({ ...prev, port: e.target.value }))
-                  }
-                  placeholder="5555"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-            </div>
-            {!ipValid && (
-              <p className="text-xs text-rose-600 dark:text-rose-400">
-                Enter a valid IPv4 address from Settings → Wi-Fi on your head unit.
-              </p>
-            )}
-
-            {/* Host Computer OS */}
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Your Computer Shell
-              </label>
-              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
-                {(
-                  [
-                    { id: 'win-cmd', label: 'Win CMD' },
-                    { id: 'win-ps', label: 'PowerShell' },
-                    { id: 'unix', label: 'Mac / Linux' },
-                  ] as const
-                ).map((os) => (
-                  <button
-                    key={os.id}
-                    type="button"
-                    onClick={() => setConfig((prev) => ({ ...prev, hostOs: os.id }))}
-                    className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      config.hostOs === os.id
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-amber-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {os.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Active Target Package & APK Path */}
-            <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="target-pkg"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Target Radio Package Name
-                </label>
-                <input
-                  id="target-pkg"
-                  type="text"
-                  value={config.targetPackage}
-                  onChange={(e) =>
-                    setConfig((prev) => ({ ...prev, targetPackage: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="target-path"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Resolved Head Unit APK Path
-                </label>
-                <input
-                  id="target-path"
-                  type="text"
-                  value={config.targetApkPath}
-                  onChange={(e) =>
-                    setConfig((prev) => ({ ...prev, targetApkPath: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-
-              <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none pt-1">
-                <input
-                  type="checkbox"
-                  checked={config.includeCompanionMcu}
-                  onChange={(e) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      includeCompanionMcu: e.target.checked,
-                    }))
-                  }
-                  className="rounded border-slate-300 dark:border-slate-700 text-amber-500 focus:ring-amber-500"
-                />
-                <span>Also pull MCU Server / MainUI APK</span>
-              </label>
-            </div>
-          </div>
-
-          {/* Wizard Checklist Progress Summary */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Extraction Checklist</span>
-              <span className="font-mono tabular-nums">
-                {completedSteps.length} / 4 steps
-              </span>
-            </div>
-            <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-amber-500 transition-transform duration-150 origin-left"
-                style={{
-                  transform: `scaleX(${Math.min(1, completedSteps.length / 4)})`,
-                }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                handleVendorChange('hcn');
-                setCompletedSteps([1]);
-                setActiveWizardStep(1);
-              }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Configuration</span>
-            </button>
-          </div>
-        </aside>
-
-        {/* Main Workspace Viewport (9 cols on 1440px desktop) */}
-        <main className="lg:col-span-9 p-6 lg:p-8 space-y-8">
+      {/* Main Full-Width Workspace Viewport */}
+      <div className="flex-1 max-w-[1440px] w-full mx-auto">
+        <main className="p-6 lg:p-8 space-y-8">
           {/* Mobile Section Switcher */}
           <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-200 dark:border-slate-800">
             {(
               [
                 { id: 'launcher', label: '1280×720 Launcher' },
+                { id: 'extractor', label: 'APK Extractor' },
                 { id: 'wizard', label: 'APK Wizard' },
                 { id: 'root', label: 'ZA001 Root' },
                 { id: 'parser', label: 'Path Parser' },
@@ -511,43 +314,45 @@ export default function App() {
             ))}
           </div>
 
-          {/* Context Header Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono">
-                <span>Unisoc UIS8581A (SC9863A)</span>
-                <span aria-hidden="true">·</span>
-                <span>Wi-Fi ADB {config.ipAddress}:{config.port}</span>
-                <span aria-hidden="true">·</span>
-                <span>{config.targetPackage}</span>
+          {/* Context Header Banner (shown on APK Extractor / ADB tabs) */}
+          {activeSection !== 'launcher' && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono">
+                  <span>Unisoc UIS8581A (SC9863A)</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Wi-Fi ADB {config.ipAddress}:{config.port}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{config.targetPackage}</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white font-display">
+                  Extract Radio APK Over Wireless ADB
+                </h1>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white font-display">
-                Extract Radio APK Over Wireless ADB
-              </h1>
-            </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopy(commands.pullSingleApkCommand, 'header-quick-pull')
-                }
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {copiedId === 'header-quick-pull' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Copied Pull Command</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-amber-500" />
-                    <span>Copy Quick Pull Command</span>
-                  </>
-                )}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(commands.pullSingleApkCommand, 'header-quick-pull')
+                  }
+                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {copiedId === 'header-quick-pull' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Copied Pull Command</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Copy Quick Pull Command</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* VIEW 0: CUSTOM 1280x720 LAUNCHER BUILDER & CLOUD APK GENERATOR */}
           {activeSection === 'launcher' && (
@@ -555,6 +360,236 @@ export default function App() {
               headUnitIp={config.ipAddress}
               headUnitPort={config.port}
             />
+          )}
+
+          {/* VIEW 0B: DEDICATED APK EXTRACTOR CONFIGURATION TAB (Previously Sidebar) */}
+          {activeSection === 'extractor' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Left Card: Head Unit Connection & Platform */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-6 space-y-6">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
+                    Head Unit Connection
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Unisoc UIS8581A · Octa-Core A55
+                  </p>
+                </div>
+
+                {/* UIS8581A Vendor Variant Selector */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    UIS8581A Firmware Platform
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+                    {(
+                      [
+                        { id: 'hcn', label: 'HCN (com.hcn.*)' },
+                        { id: 'fyt', label: 'FYT (Mekede/Teyes)' },
+                        { id: 'topway', label: 'Topway (TS18)' },
+                        { id: 'jitu', label: 'Jitu / QF001' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleVendorChange(item.id)}
+                        className={`px-2.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap truncate cursor-pointer ${
+                          config.vendor === item.id
+                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-amber-400 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Wi-Fi IP Address & Port */}
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="col-span-2 space-y-1.5">
+                    <label
+                      htmlFor="hu-ip"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Head Unit Wi-Fi IP
+                    </label>
+                    <input
+                      id="hu-ip"
+                      type="text"
+                      value={config.ipAddress}
+                      onChange={(e) =>
+                        setConfig((prev) => ({ ...prev, ipAddress: e.target.value }))
+                      }
+                      placeholder="192.168.1.142"
+                      className={`w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border ${
+                        ipValid
+                          ? 'border-slate-200 dark:border-slate-800 focus:border-amber-500'
+                          : 'border-rose-500 focus:border-rose-500'
+                      } text-slate-900 dark:text-slate-100 focus:outline-none`}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="hu-port"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      ADB Port
+                    </label>
+                    <input
+                      id="hu-port"
+                      type="text"
+                      value={config.port}
+                      onChange={(e) =>
+                        setConfig((prev) => ({ ...prev, port: e.target.value }))
+                      }
+                      placeholder="5555"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                {!ipValid && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400">
+                    Enter a valid IPv4 address from Settings → Wi-Fi on your head unit.
+                  </p>
+                )}
+
+                {/* Host Computer OS */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Your Computer Shell
+                  </label>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+                    {(
+                      [
+                        { id: 'win-cmd', label: 'Win CMD' },
+                        { id: 'win-ps', label: 'PowerShell' },
+                        { id: 'unix', label: 'Mac / Linux' },
+                      ] as const
+                    ).map((os) => (
+                      <button
+                        key={os.id}
+                        type="button"
+                        onClick={() => setConfig((prev) => ({ ...prev, hostOs: os.id }))}
+                        className={`px-2 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          config.hostOs === os.id
+                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-amber-400 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {os.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Card: Target Package, APK Path & Extraction Checklist */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-6">
+                <div className="space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 font-display">
+                      Target Package &amp; Extraction Options
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Used across APK Wizard, Path Parser, and generated extraction scripts
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="target-pkg"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Target Radio Package Name
+                    </label>
+                    <input
+                      id="target-pkg"
+                      type="text"
+                      value={config.targetPackage}
+                      onChange={(e) =>
+                        setConfig((prev) => ({ ...prev, targetPackage: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="target-path"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Resolved Head Unit APK Path
+                    </label>
+                    <input
+                      id="target-path"
+                      type="text"
+                      value={config.targetApkPath}
+                      onChange={(e) =>
+                        setConfig((prev) => ({ ...prev, targetApkPath: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none pt-1">
+                    <input
+                      type="checkbox"
+                      checked={config.includeCompanionMcu}
+                      onChange={(e) =>
+                        setConfig((prev) => ({
+                          ...prev,
+                          includeCompanionMcu: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-slate-300 dark:border-slate-700 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>Also pull MCU Server / MainUI APK</span>
+                  </label>
+                </div>
+
+                {/* Wizard Checklist Progress Summary */}
+                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span>Extraction Checklist</span>
+                    <span className="font-mono tabular-nums">
+                      {completedSteps.length} / 4 steps
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-amber-500 transition-transform duration-150 origin-left"
+                      style={{
+                        transform: `scaleX(${Math.min(1, completedSteps.length / 4)})`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('wizard')}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <span>Open APK Wizard</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleVendorChange('hcn');
+                        setCompletedSteps([1]);
+                        setActiveWizardStep(1);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset Configuration</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* VIEW 1: GUIDED 4-STEP EXTRACTION WIZARD */}
@@ -787,7 +822,7 @@ export default function App() {
                           </button>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Tip: If your Android 11/12 UIS8581A unit uses Android’s standard "Wireless debugging" menu with a random 5-digit port (e.g. 39412), enter that port number in the left sidebar.
+                          Tip: If your Android 11/12 UIS8581A unit uses Android’s standard "Wireless debugging" menu with a random 5-digit port (e.g. 39412), enter that port number in the APK Extractor tab.
                         </p>
                       </div>
                     </div>

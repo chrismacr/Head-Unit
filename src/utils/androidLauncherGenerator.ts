@@ -1503,6 +1503,148 @@ class MediaMonitorService : NotificationListenerService() {
 }
 `;
 
+  const launcherPagerViewKt = `package ${cfg.packageId}
+
+import android.content.Context
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import kotlin.math.abs
+
+/**
+ * Full-width snap-paging HorizontalScrollView for multi-page car launcher navigation:
+ * - Page 0: Left Quick Apps & Shortcuts page (swipe right from Main Home)
+ * - Page 1: Main 3-Column Home Page (default starting page)
+ */
+class LauncherPagerView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : HorizontalScrollView(context, attrs, defStyleAttr) {
+
+    var currentPage: Int = 1
+        private set
+
+    var onPageChangedListener: ((Int) -> Unit)? = null
+
+    private var initialScrollApplied = false
+    private var velocityTracker: VelocityTracker? = null
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+
+    init {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+    }
+
+    private fun pageCount(): Int {
+        val track = getChildAt(0) as? LinearLayout ?: return 1
+        return track.childCount.coerceAtLeast(1)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val pageWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val pageHeight = MeasureSpec.getSize(heightMeasureSpec)
+        val track = getChildAt(0) as? LinearLayout
+        if (track != null && pageWidth > 0 && pageHeight > 0) {
+            for (i in 0 until track.childCount) {
+                val child = track.getChildAt(i)
+                val lp = child.layoutParams
+                if (lp.width != pageWidth || lp.height != pageHeight) {
+                    lp.width = pageWidth
+                    lp.height = pageHeight
+                    child.layoutParams = lp
+                }
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val w = width
+        if (w > 0 && (!initialScrollApplied || changed)) {
+            initialScrollApplied = true
+            scrollTo(currentPage * w, 0)
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x
+                downY = ev.y
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(ev)
+                val dx = abs(ev.x - downX)
+                val dy = abs(ev.y - downY)
+                if (dy > dx && dy > touchSlop) {
+                    return false
+                }
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (velocityTracker == null) {
+            velocityTracker = VelocityTracker.obtain()
+        }
+        velocityTracker?.addMovement(ev)
+
+        return when (ev.actionMasked) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val w = width.coerceAtLeast(1)
+                val count = pageCount()
+                velocityTracker?.computeCurrentVelocity(1000)
+                val vx = velocityTracker?.xVelocity ?: 0f
+                velocityTracker?.recycle()
+                velocityTracker = null
+
+                val target = when {
+                    vx > 450f -> (currentPage - 1).coerceAtLeast(0)
+                    vx < -450f -> (currentPage + 1).coerceAtMost(count - 1)
+                    else -> ((scrollX + w / 2) / w).coerceIn(0, count - 1)
+                }
+                snapToPage(target, smooth = true)
+                true
+            }
+            else -> super.onTouchEvent(ev)
+        }
+    }
+
+    override fun fling(velocityX: Int) {
+        // Handled by exact page snapping on ACTION_UP
+    }
+
+    fun snapToPage(page: Int, smooth: Boolean = true) {
+        val count = pageCount()
+        val target = page.coerceIn(0, count - 1)
+        val changed = target != currentPage
+        currentPage = target
+        val w = width
+        if (w > 0) {
+            val destX = target * w
+            if (smooth) {
+                smoothScrollTo(destX, 0)
+            } else {
+                scrollTo(destX, 0)
+            }
+        }
+        if (changed) {
+            onPageChangedListener?.invoke(target)
+        }
+    }
+}
+`;
+
   const mainActivityKt = `package ${cfg.packageId}
 
 import android.Manifest
@@ -1601,6 +1743,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_DOCK_PREFIX = "dock_slot_pkg_"
         private const val KEY_DOCK_ICON_PREFIX = "dock_slot_icon_"
         private const val KEY_SHORTCUT_PREFIX = "quick_shortcut_pkg_"
+        private const val KEY_LEFT_TILE_PREFIX = "left_page_tile_pkg_"
         private const val KEY_USE_MPH = "launcher_use_mph"
         private const val KEY_SHOW_MAP = "launcher_show_map"
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
@@ -1636,9 +1779,28 @@ ${kotlinThemePresets}
         LAUNCHER_SETTINGS_SENTINEL
     )
 
+    private val defaultLeftPageTiles = listOf(
+        Triple(COMAPS_PRIMARY_PKG, "CoMaps", R.drawable.ic_dock_navigation),
+        Triple("${cfg.radioPackage}", "NavRadio+", R.drawable.ic_dock_radio),
+        Triple(BT_MUSIC_SENTINEL, "BT Music", R.drawable.ic_dock_music),
+        Triple("com.hcn.phone", "Phone", R.drawable.ic_dock_phone),
+        Triple("com.zjinnova.zlink", "ZLINK5", R.drawable.ic_dock_carlink),
+        Triple("com.hcn.video", "Video", R.drawable.ic_dock_video),
+        Triple("com.hcn.eq", "DSP / EQ", R.drawable.ic_dock_equalizer),
+        Triple(LAUNCHER_SETTINGS_SENTINEL, "Options", R.drawable.ic_dock_settings)
+    )
+
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var rootWallpaper: FrameLayout
+    private lateinit var workspacePager: LauncherPagerView
+    private lateinit var dotPage0: View
+    private lateinit var dotPage1: View
+    private lateinit var txtLeftPageClock: TextView
+    private lateinit var txtLeftPageSpeed: TextView
+    private lateinit var leftTileContainers: List<LinearLayout>
+    private lateinit var leftTileIcons: List<ImageView>
+    private lateinit var leftTileLabels: List<TextView>
     private lateinit var clockCard: LinearLayout
     private lateinit var middleStatusCard: FrameLayout
     private lateinit var rightMusicCard: LinearLayout
@@ -1733,6 +1895,41 @@ ${kotlinThemePresets}
         appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
 
         rootWallpaper = findViewById(R.id.rootWallpaper)
+        workspacePager = findViewById(R.id.workspacePager)
+        dotPage0 = findViewById(R.id.dotPage0)
+        dotPage1 = findViewById(R.id.dotPage1)
+        txtLeftPageClock = findViewById(R.id.txtLeftPageClock)
+        txtLeftPageSpeed = findViewById(R.id.txtLeftPageSpeed)
+        leftTileContainers = listOf(
+            findViewById(R.id.leftTile0),
+            findViewById(R.id.leftTile1),
+            findViewById(R.id.leftTile2),
+            findViewById(R.id.leftTile3),
+            findViewById(R.id.leftTile4),
+            findViewById(R.id.leftTile5),
+            findViewById(R.id.leftTile6),
+            findViewById(R.id.leftTile7)
+        )
+        leftTileIcons = listOf(
+            findViewById(R.id.leftTileIcon0),
+            findViewById(R.id.leftTileIcon1),
+            findViewById(R.id.leftTileIcon2),
+            findViewById(R.id.leftTileIcon3),
+            findViewById(R.id.leftTileIcon4),
+            findViewById(R.id.leftTileIcon5),
+            findViewById(R.id.leftTileIcon6),
+            findViewById(R.id.leftTileIcon7)
+        )
+        leftTileLabels = listOf(
+            findViewById(R.id.leftTileLabel0),
+            findViewById(R.id.leftTileLabel1),
+            findViewById(R.id.leftTileLabel2),
+            findViewById(R.id.leftTileLabel3),
+            findViewById(R.id.leftTileLabel4),
+            findViewById(R.id.leftTileLabel5),
+            findViewById(R.id.leftTileLabel6),
+            findViewById(R.id.leftTileLabel7)
+        )
         clockCard = findViewById(R.id.clockCard)
         middleStatusCard = findViewById(R.id.middleStatusCard)
         rightMusicCard = findViewById(R.id.rightMusicCard)
@@ -1846,6 +2043,7 @@ ${kotlinThemePresets}
         carGraphic = prefs.getString(KEY_CAR_GRAPHIC, DEFAULT_CAR_GRAPHIC) ?: DEFAULT_CAR_GRAPHIC
         currentThemeId = prefs.getString(KEY_THEME_ID, DEFAULT_THEME_ID) ?: DEFAULT_THEME_ID
         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
+        txtLeftPageSpeed.text = "0 \${if (useMph) "mph" else "km/h"}"
         applyCarGraphic()
         syncLeftCardVisibility()
         if (prefs.contains(KEY_THEME_ID)) {
@@ -1856,6 +2054,7 @@ ${kotlinThemePresets}
         setupWidgetHost()
         setupMediaControls()
         setupQuickShortcuts()
+        setupLeftPage()
         setupCustomizableDock()
         setupAppDrawer()
         setupLauncherSettingsOverlay()
@@ -1867,6 +2066,9 @@ ${kotlinThemePresets}
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         isCoMapsPipActive = false
+        if (workspacePager.currentPage != 1) {
+            workspacePager.snapToPage(1, smooth = true)
+        }
     }
 
     override fun onStart() {
@@ -1955,8 +2157,11 @@ ${kotlinThemePresets}
 
     private fun updateClockAndDate() {
         val now = Date()
-        txtClock.text = SimpleDateFormat("hh:mm", Locale.getDefault()).format(now)
-        txtClockAmPm.text = SimpleDateFormat("a", Locale.getDefault()).format(now).uppercase()
+        val timeStr = SimpleDateFormat("hh:mm", Locale.getDefault()).format(now)
+        val ampmStr = SimpleDateFormat("a", Locale.getDefault()).format(now).uppercase()
+        txtClock.text = timeStr
+        txtClockAmPm.text = ampmStr
+        txtLeftPageClock.text = "\$timeStr \$ampmStr"
         txtDate.text = SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(now)
         txtWeekday.text = SimpleDateFormat("EEEE", Locale.getDefault()).format(now)
     }
@@ -2064,6 +2269,103 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun setupLeftPage() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        workspacePager.onPageChangedListener = { page ->
+            updatePageIndicatorDots(page)
+        }
+        updatePageIndicatorDots(workspacePager.currentPage)
+
+        dotPage0.setOnClickListener { workspacePager.snapToPage(0, smooth = true) }
+        dotPage1.setOnClickListener { workspacePager.snapToPage(1, smooth = true) }
+        findViewById<View>(R.id.btnGoToMainPage).setOnClickListener {
+            workspacePager.snapToPage(1, smooth = true)
+        }
+
+        leftTileContainers.forEachIndexed { idx, container ->
+            val def = defaultLeftPageTiles[idx]
+            val pkg = prefs.getString("\$KEY_LEFT_TILE_PREFIX\$idx", def.first) ?: def.first
+            bindLeftTileVisual(idx, pkg)
+
+            container.setOnClickListener {
+                val current = prefs.getString("\$KEY_LEFT_TILE_PREFIX\$idx", def.first) ?: def.first
+                when {
+                    current == LAUNCHER_SETTINGS_SENTINEL -> showLauncherSettingsDialog()
+                    current == BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
+                    current == "app.comaps.google" || current == "app.comaps.fdroid" ||
+                        current.startsWith("app.comaps.google/") || current.startsWith("app.comaps.fdroid/") -> {
+                        workspacePager.snapToPage(1, smooth = true)
+                        launchCoMaps(freeformCardBounds = true)
+                    }
+                    else -> launchPackage(current)
+                }
+            }
+
+            container.setOnLongClickListener {
+                showAppPickerForKey("\$KEY_LEFT_TILE_PREFIX\$idx", "Left Page Slot #\${idx + 1}") { chosen ->
+                    bindLeftTileVisual(idx, chosen)
+                }
+                true
+            }
+        }
+    }
+
+    private fun updatePageIndicatorDots(activePage: Int) {
+        val density = resources.displayMetrics.density
+        val dots = listOf(dotPage0, dotPage1)
+        dots.forEachIndexed { idx, dot ->
+            val isActive = idx == activePage
+            val lp = dot.layoutParams
+            lp.width = ((if (isActive) 20f else 7f) * density).toInt()
+            lp.height = (7f * density).toInt()
+            dot.layoutParams = lp
+            dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 4f * density
+                setColor(Color.parseColor(if (isActive) "#FFFFFFFF" else "#66FFFFFF"))
+            }
+        }
+    }
+
+    private fun bindLeftTileVisual(idx: Int, pkg: String) {
+        val def = defaultLeftPageTiles[idx]
+        val iconView = leftTileIcons[idx]
+        val labelView = leftTileLabels[idx]
+        if (pkg == LAUNCHER_SETTINGS_SENTINEL) {
+            iconView.setImageResource(R.drawable.ic_dock_settings)
+            labelView.text = "Options"
+            return
+        }
+        if (pkg == BT_MUSIC_SENTINEL) {
+            iconView.setImageResource(R.drawable.ic_dock_music)
+            labelView.text = "BT Music"
+            return
+        }
+        if (pkg == def.first) {
+            iconView.setImageResource(def.third)
+            labelView.text = def.second
+            return
+        }
+        if (pkg.contains('/')) {
+            val parts = pkg.split('/', limit = 2)
+            try {
+                val actInfo = packageManager.getActivityInfo(ComponentName(parts[0], parts[1]), 0)
+                iconView.setImageDrawable(actInfo.loadIcon(packageManager))
+                labelView.text = actInfo.loadLabel(packageManager)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            iconView.setImageDrawable(packageManager.getApplicationIcon(info))
+            labelView.text = packageManager.getApplicationLabel(info)
+        } catch (_: Exception) {
+            iconView.setImageResource(def.third)
+            labelView.text = pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        }
+    }
+
     private fun getInstalledVersionName(): String {
         return try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
@@ -2098,7 +2400,11 @@ ${kotlinThemePresets}
             useMph = false
             prefs.edit().putBoolean(KEY_USE_MPH, false).apply()
             txtSpeedUnit.text = "km/h"
-            lastLocation?.let { onLocationChanged(it) }
+            if (lastLocation != null) {
+                lastLocation?.let { onLocationChanged(it) }
+            } else {
+                txtLeftPageSpeed.text = "0 km/h"
+            }
             syncSettingsOverlayUi()
         }
 
@@ -2106,7 +2412,11 @@ ${kotlinThemePresets}
             useMph = true
             prefs.edit().putBoolean(KEY_USE_MPH, true).apply()
             txtSpeedUnit.text = "mph"
-            lastLocation?.let { onLocationChanged(it) }
+            if (lastLocation != null) {
+                lastLocation?.let { onLocationChanged(it) }
+            } else {
+                txtLeftPageSpeed.text = "0 mph"
+            }
             syncSettingsOverlayUi()
         }
 
@@ -2190,8 +2500,10 @@ ${kotlinThemePresets}
                 editor.remove("\$KEY_DOCK_ICON_PREFIX\$i")
             }
             for (i in 0..3) editor.remove("\$KEY_SHORTCUT_PREFIX\$i")
+            for (i in 0..7) editor.remove("\$KEY_LEFT_TILE_PREFIX\$i")
             editor.apply()
             setupQuickShortcuts()
+            setupLeftPage()
             setupCustomizableDock()
             refreshIconPickerOverlayUi()
         }
@@ -2281,6 +2593,7 @@ ${kotlinThemePresets}
         }
         clockCard.background = makeGlassCard(18f)
         middleStatusCard.background = makeGlassCard(18f)
+        leftTileContainers.forEach { it.background = makeGlassCard(18f) }
         quickShortcutIcons.forEach { it.background = makeGlassCard(16f) }
         quickSlotAddBox.background = makeGlassCard(16f)
 
@@ -2580,7 +2893,7 @@ ${kotlinThemePresets}
         val labelView = quickShortcutLabels[idx]
         if (pkg == LAUNCHER_SETTINGS_SENTINEL) {
             iconView.setImageResource(R.drawable.ic_dock_settings)
-            labelView.text = "Settings"
+            labelView.text = "Options"
             return
         }
         if (pkg == BT_MUSIC_SENTINEL) {
@@ -3078,7 +3391,9 @@ ${kotlinThemePresets}
     override fun onLocationChanged(location: Location) {
         lastLocation = location
         val rawSpeed = if (useMph) location.speed * 2.23694f else location.speed * 3.6f
-        txtSpeed.text = rawSpeed.toInt().toString()
+        val spdInt = rawSpeed.toInt()
+        txtSpeed.text = spdInt.toString()
+        txtLeftPageSpeed.text = "\$spdInt \${if (useMph) "mph" else "km/h"}"
         val pt = GeoPoint(location.latitude, location.longitude)
         mapView.controller.animateTo(pt)
         if (carMarker == null) {
@@ -3103,6 +3418,9 @@ ${kotlinThemePresets}
             }
             appDrawerOverlay.visibility == View.VISIBLE -> {
                 appDrawerOverlay.visibility = View.GONE
+            }
+            workspacePager.currentPage != 1 -> {
+                workspacePager.snapToPage(1, smooth = true)
             }
         }
     }
@@ -3150,14 +3468,201 @@ ${kotlinThemePresets}
         android:orientation="vertical"
         android:paddingTop="14dp">
 
-        <!-- Main Card Row -->
-        <LinearLayout
+        <!-- Swipeable 2-Page Workspace: Page 0 (Left Shortcuts Page) | Page 1 (Main Home Page) -->
+        <${cfg.packageId}.LauncherPagerView
+            android:id="@+id/workspacePager"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:orientation="horizontal"
-            android:paddingHorizontal="18dp"
-            android:paddingBottom="10dp">
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal">
+
+                <!-- PAGE 0 (LEFT PAGE): 8 Large Driving-Friendly App Shortcut Tiles (Long-press to reassign) -->
+                <LinearLayout
+                    android:id="@+id/pageLeftShortcuts"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="18dp"
+                    android:paddingBottom="6dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginBottom="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Quick Apps &amp; Shortcuts"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtLeftPageSpeed"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="14dp"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="4dp"
+                            android:text="0 ${cfg.speedUnit === 'MPH' ? 'mph' : 'km/h'}"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtLeftPageClock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:fontFamily="monospace"
+                            android:text="1:13 PM"
+                            android:textColor="@color/launcher_text_secondary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/btnGoToMainPage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="16dp"
+                            android:text="Main Home ›"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Row 1 (Tiles 0..3) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginBottom="12dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+${[
+  { i: 0, label: 'CoMaps', icon: 'ic_dock_navigation' },
+  { i: 1, label: 'NavRadio+', icon: 'ic_dock_radio' },
+  { i: 2, label: 'BT Music', icon: 'ic_dock_music' },
+  { i: 3, label: 'Phone', icon: 'ic_dock_phone' },
+]
+  .map(
+    (t) => `                        <LinearLayout
+                            android:id="@+id/leftTile${t.i}"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"${t.i < 3 ? '\n                            android:layout_marginEnd="12dp"' : ''}
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_glass_card"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical"
+                            android:padding="14dp">
+
+                            <ImageView
+                                android:id="@+id/leftTileIcon${t.i}"
+                                android:layout_width="54dp"
+                                android:layout_height="54dp"
+                                android:contentDescription="${t.label}"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/${t.icon}" />
+
+                            <TextView
+                                android:id="@+id/leftTileLabel${t.i}"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="${t.label}"
+                                android:textColor="@color/launcher_text_primary"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>`
+  )
+  .join('\n\n')}
+                    </LinearLayout>
+
+                    <!-- Row 2 (Tiles 4..7) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+${[
+  { i: 4, label: 'ZLINK5', icon: 'ic_dock_carlink' },
+  { i: 5, label: 'Video', icon: 'ic_dock_video' },
+  { i: 6, label: 'DSP / EQ', icon: 'ic_dock_equalizer' },
+  { i: 7, label: 'Options', icon: 'ic_dock_settings' },
+]
+  .map(
+    (t) => `                        <LinearLayout
+                            android:id="@+id/leftTile${t.i}"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"${t.i < 7 ? '\n                            android:layout_marginEnd="12dp"' : ''}
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_glass_card"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical"
+                            android:padding="14dp">
+
+                            <ImageView
+                                android:id="@+id/leftTileIcon${t.i}"
+                                android:layout_width="54dp"
+                                android:layout_height="54dp"
+                                android:contentDescription="${t.label}"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/${t.icon}" />
+
+                            <TextView
+                                android:id="@+id/leftTileLabel${t.i}"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="${t.label}"
+                                android:textColor="@color/launcher_text_primary"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>`
+  )
+  .join('\n\n')}
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Glass Layout -->
+                <LinearLayout
+                    android:id="@+id/pageMainHome"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="18dp"
+                    android:paddingBottom="6dp">
 
             <!-- LEFT HERO CARD (~35%): Car Highway + GPS Speedometer / Tap for CoMaps PiP -->
             <FrameLayout
@@ -3663,13 +4168,39 @@ ${kotlinThemePresets}
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:ellipsize="end"
+                            android:gravity="center"
                             android:maxLines="1"
-                            android:text="Settings"
+                            android:text="Options"
                             android:textColor="@color/launcher_text_primary"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </${cfg.packageId}.LauncherPagerView>
+
+        <!-- Page Indicator Dots (Tap or Swipe between Left Page and Main Home) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="18dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/dotPage0"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_marginEnd="8dp"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <View
+                android:id="@+id/dotPage1"
+                android:layout_width="20dp"
+                android:layout_height="7dp"
+                android:clickable="true"
+                android:focusable="true" />
         </LinearLayout>
 
         <!-- BOTTOM 7-ICON DOCK BAR (Tap to Launch · Long-Press Any Icon to Change App or Material Icon) -->
@@ -4593,13 +5124,8 @@ ${[0, 1, 2, 3, 4, 5, 6]
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#66FFFFFF"
-        android:pathData="M17.71,7.71L12,2h-1v7.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l5.71,-5.71L13.41,12L17.71,7.71zM13,5.83l1.88,1.88L13,9.59V5.83zM14.88,16.29L13,18.17v-3.76L14.88,16.29z" />
-    <path
-        android:pathData="M4.5,4.5 L19.5,19.5 M19.5,4.5 L4.5,19.5"
-        android:strokeColor="#FF6B6B"
-        android:strokeLineCap="round"
-        android:strokeWidth="2.6" />
+        android:fillColor="#BFFFFFFF"
+        android:pathData="M13,5.83l1.88,1.88l-1.6,1.6l1.41,1.41l3.02,-3.02L12,2h-1v5.03l2,2V5.83zM5.41,4L4,5.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l4.29,-4.29l2.3,2.29L20,18.59L5.41,4zM13,18.17v-3.76l1.88,1.88L13,18.17z" />
 </vector>
 `,
     },
@@ -4662,6 +5188,10 @@ Custom automotive Android Home Launcher built to match your **1280×720 stock co
     {
       path: `app/src/main/java/${pkgPath}/LauncherUpdater.kt`,
       content: launcherUpdaterKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/LauncherPagerView.kt`,
+      content: launcherPagerViewKt,
     },
     {
       path: 'app/src/main/res/xml/update_file_paths.xml',

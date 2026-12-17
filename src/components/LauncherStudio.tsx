@@ -249,6 +249,16 @@ export default function LauncherStudio({
   const [simSettingsOpen, setSimSettingsOpen] = useState<boolean>(false);
   const [simIconPickerSlot, setSimIconPickerSlot] = useState<number | null>(null);
   const [studioIconPickerSlot, setStudioIconPickerSlot] = useState<number | null>(null);
+  const [simPage, setSimPage] = useState<0 | 1>(1);
+  const [simSwipeOffset, setSimSwipeOffset] = useState<number>(0);
+  const [simIsSwiping, setSimIsSwiping] = useState<boolean>(false);
+  const swipeStartRef = React.useRef<{ x: number; y: number; active: boolean; moved: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+    moved: false,
+  });
+  const justSwipedRef = React.useRef<boolean>(false);
   const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
@@ -537,19 +547,45 @@ export default function LauncherStudio({
               Interactive 1280×720 Head Unit Preview (Stock Layout Match)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click the left speedometer card to toggle CoMaps PiP, tap the middle card for NavRadio+ widget, or test any of the 7 bottom dock icons.
+              Swipe right on the screen to open the left shortcuts page, click the speedometer card for CoMaps PiP, or test any bottom dock icon.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => setSimPage(0)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  simPage === 0
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Left Page
+              </button>
+              <button
+                type="button"
+                onClick={() => setSimPage(1)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  simPage === 1
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Main Home
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setSimPage(1);
                   setLauncherCfg((prev) => ({
                     ...prev,
                     leftCardMode: 'speedometer-road',
-                  }))
-                }
+                  }));
+                }}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   launcherCfg.leftCardMode === 'speedometer-road'
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
@@ -560,12 +596,13 @@ export default function LauncherStudio({
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setSimPage(1);
                   setLauncherCfg((prev) => ({
                     ...prev,
                     leftCardMode: 'comaps-map',
-                  }))
-                }
+                  }));
+                }}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   launcherCfg.leftCardMode === 'comaps-map'
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
@@ -623,8 +660,22 @@ export default function LauncherStudio({
           {/* Top Android System Bar (matches photo: Back, Home, Recents | BT, GPS, Wi-Fi, Time) */}
           <div className="relative z-10 h-8 sm:h-9 px-4 sm:px-5 flex items-center justify-between text-white/90 text-xs shrink-0">
             <div className="flex items-center gap-4 sm:gap-6">
-              <Undo2 className="w-3.5 h-3.5 opacity-85" />
-              <Home className="w-3.5 h-3.5 opacity-85" />
+              <button
+                type="button"
+                aria-label="Back"
+                onClick={() => setSimPage(1)}
+                className="opacity-85 hover:opacity-100 cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Home"
+                onClick={() => setSimPage(1)}
+                className="opacity-85 hover:opacity-100 cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5" />
+              </button>
               <Layers className="w-3.5 h-3.5 opacity-85" />
             </div>
             <div className="flex items-center gap-2.5 sm:gap-3 font-medium text-[11px] sm:text-xs">
@@ -635,8 +686,156 @@ export default function LauncherStudio({
             </div>
           </div>
 
-          {/* Main 3-Column Frosted Card Area */}
-          <div className="relative z-10 flex-1 flex gap-3 sm:gap-4 px-4 sm:px-5 pb-2 min-h-0 min-w-0">
+          {/* Swipeable 2-Page Workspace: Page 0 (Left Shortcuts Page) | Page 1 (Main Home Page) */}
+          <div
+            onPointerDown={(e) => {
+              swipeStartRef.current = {
+                x: e.clientX,
+                y: e.clientY,
+                active: true,
+                moved: false,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!swipeStartRef.current.active) return;
+              const dx = e.clientX - swipeStartRef.current.x;
+              const dy = e.clientY - swipeStartRef.current.y;
+              if (!swipeStartRef.current.moved) {
+                if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+                  swipeStartRef.current.moved = true;
+                  setSimIsSwiping(true);
+                } else {
+                  return;
+                }
+              }
+              const clamped =
+                simPage === 1
+                  ? Math.max(-40, Math.min(360, dx))
+                  : Math.max(-360, Math.min(40, dx));
+              setSimSwipeOffset(clamped);
+            }}
+            onPointerUp={(e) => {
+              if (!swipeStartRef.current.active) return;
+              const dx = e.clientX - swipeStartRef.current.x;
+              const wasSwiping = swipeStartRef.current.moved;
+              swipeStartRef.current.active = false;
+              swipeStartRef.current.moved = false;
+              setSimIsSwiping(false);
+              setSimSwipeOffset(0);
+              if (wasSwiping) {
+                justSwipedRef.current = true;
+                window.setTimeout(() => {
+                  justSwipedRef.current = false;
+                }, 0);
+                if (simPage === 1 && dx > 55) {
+                  setSimPage(0);
+                } else if (simPage === 0 && dx < -55) {
+                  setSimPage(1);
+                }
+              }
+            }}
+            onClickCapture={(e) => {
+              if (justSwipedRef.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                justSwipedRef.current = false;
+              }
+            }}
+            onPointerCancel={() => {
+              swipeStartRef.current.active = false;
+              swipeStartRef.current.moved = false;
+              setSimIsSwiping(false);
+              setSimSwipeOffset(0);
+            }}
+            className="relative z-10 flex-1 min-h-0 overflow-hidden touch-pan-y"
+          >
+            <div
+              style={{
+                transform: `translateX(calc(${-simPage * 50}% + ${simSwipeOffset}px))`,
+              }}
+              className={`w-[200%] h-full flex ${
+                simIsSwiping ? '' : 'transition-transform duration-300 ease-out'
+              }`}
+            >
+              {/* PAGE 0 (LEFT PAGE): 8 Large Driving-Friendly App Shortcut Tiles */}
+              <div className="w-1/2 h-full px-4 sm:px-5 pb-1.5 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0 shrink-0">
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs sm:text-sm font-bold text-white font-display">
+                      Quick Apps &amp; Shortcuts
+                    </span>
+                    <span className="text-[10px] sm:text-xs font-mono text-white/70 bg-white/10 px-2 py-0.5 rounded-md">
+                      {launcherCfg.speedUnit === 'KMH'
+                        ? `${simSpeed} km/h`
+                        : `${Math.round(simSpeed * 0.621)} mph`}{' '}
+                      · 1:13 PM
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSimPage(1)}
+                    className="px-2.5 py-1 rounded-lg bg-white/12 hover:bg-white/22 border border-white/20 text-[11px] sm:text-xs font-semibold text-white transition-colors cursor-pointer"
+                  >
+                    Main Home ›
+                  </button>
+                </div>
+
+                <div className="flex-1 grid grid-cols-4 grid-rows-2 gap-2.5 sm:gap-3.5 min-h-0">
+                  {(
+                    [
+                      { label: 'CoMaps', iconKey: 'navigation', action: 'comaps' },
+                      { label: 'NavRadio+', iconKey: 'radio', action: 'navradio' },
+                      { label: 'BT Music', iconKey: 'music', action: 'btmusic' },
+                      { label: 'Phone', iconKey: 'phone', action: 'bt' },
+                      { label: 'ZLINK5', iconKey: 'carlink', action: 'home' },
+                      { label: 'Video', iconKey: 'video', action: 'home' },
+                      { label: 'DSP / EQ', iconKey: 'equalizer', action: 'home' },
+                      { label: 'Options', iconKey: 'settings', action: 'settings' },
+                    ] as const
+                  ).map((tile) => (
+                    <button
+                      key={tile.label}
+                      type="button"
+                      onClick={() => {
+                        if (tile.action === 'settings') {
+                          setSimSettingsOpen(true);
+                        } else if (tile.action === 'comaps') {
+                          setLauncherCfg((prev) => ({
+                            ...prev,
+                            leftCardMode: 'comaps-map',
+                          }));
+                          setSimPage(1);
+                        } else if (tile.action === 'navradio') {
+                          setSimMediaSource('navradio');
+                          setSimPlaying(true);
+                          setSimPage(1);
+                        } else if (tile.action === 'btmusic') {
+                          setSimMediaSource('bluetooth');
+                          setSimPlaying(true);
+                          setSimPage(1);
+                        } else if (tile.action === 'bt') {
+                          setSimBtAppOpen(true);
+                        } else {
+                          setSimDrawerOpen(true);
+                        }
+                      }}
+                      style={{
+                        backgroundColor: `${palette.cardBg}5C`,
+                        borderColor: `${palette.border}44`,
+                      }}
+                      className="rounded-2xl border backdrop-blur-md flex flex-col items-center justify-center gap-2 p-2 hover:brightness-115 transition-all cursor-pointer"
+                    >
+                      {renderDockIcon(tile.iconKey, 'w-7 h-7 sm:w-10 sm:h-10 text-white')}
+                      <span className="text-xs sm:text-sm font-bold text-white truncate max-w-full">
+                        {tile.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Card Area */}
+              <div className="w-1/2 h-full flex gap-3 sm:gap-4 px-4 sm:px-5 pb-1.5 min-h-0 min-w-0 shrink-0">
             {/* LEFT HERO CARD (~35% width): Stock Speedometer + Highway Car OR Live CoMaps PiP */}
             <div
               onClick={() => setSimSpeed((s) => (s === 0 ? 64 : s === 64 ? 105 : 0))}
@@ -788,17 +987,25 @@ export default function LauncherStudio({
                     }}
                     className="flex-[48] rounded-2xl border backdrop-blur-md p-3 flex flex-col items-center justify-center gap-1.5 min-h-0 cursor-pointer hover:brightness-110 transition-all"
                   >
-                    <div className="relative flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12">
-                      <Bluetooth
-                        className={`w-10 h-10 sm:w-12 sm:h-12 stroke-[2] transition-opacity ${
-                          simBtConnectedDevice ? 'text-white' : 'text-white/40'
-                        }`}
-                      />
-                      {!simBtConnectedDevice && (
-                        <X
-                          className="w-11 h-11 sm:w-12 sm:h-12 text-rose-400 stroke-[2.8] absolute inset-0 m-auto drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
+                    <div className="flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12">
+                      {simBtConnectedDevice ? (
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          className="w-10 h-10 sm:w-12 sm:h-12 text-white"
                           aria-hidden="true"
-                        />
+                        >
+                          <path d="M17.71,7.71L12,2h-1v7.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l5.71,-5.71L13.41,12L17.71,7.71zM13,5.83l1.88,1.88L13,9.59V5.83zM14.88,16.29L13,18.17v-3.76L14.88,16.29z" />
+                        </svg>
+                      ) : (
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          className="w-10 h-10 sm:w-12 sm:h-12 text-white/75"
+                          aria-hidden="true"
+                        >
+                          <path d="M13,5.83l1.88,1.88l-1.6,1.6l1.41,1.41l3.02,-3.02L12,2h-1v5.03l2,2V5.83zM5.41,4L4,5.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l4.29,-4.29l2.3,2.29L20,18.59L5.41,4zM13,18.17v-3.76l1.88,1.88L13,18.17z" />
+                        </svg>
                       )}
                     </div>
                     <div className="text-lg sm:text-2xl font-bold text-white leading-tight text-center">
@@ -991,7 +1198,7 @@ export default function LauncherStudio({
                     icon: <Plus className="w-5 h-5 text-white/90" />,
                   },
                   {
-                    label: 'Settings',
+                    label: 'Options',
                     bg: 'from-violet-500 to-indigo-700',
                     icon: <Settings className="w-4 h-4 sm:w-5 sm:h-5 text-white" />,
                   },
@@ -1009,14 +1216,14 @@ export default function LauncherStudio({
                         setSimMediaSource('bluetooth');
                         setSimPlaying(true);
                         setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
-                      } else if (item.label === 'Settings') {
+                      } else if (item.label === 'Options') {
                         setSimSettingsOpen(true);
                       }
                     }}
-                    className="flex flex-col items-center justify-center gap-1 cursor-pointer group"
+                    className="flex flex-col items-center justify-center gap-1 cursor-pointer group min-w-0"
                   >
                     <div
-                      className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shadow-sm transition-transform group-hover:scale-105 ${
+                      className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shadow-sm transition-transform group-hover:scale-105 shrink-0 ${
                         item.isAdd
                           ? 'bg-white/10 border border-dashed border-white/35'
                           : `bg-gradient-to-br ${item.bg} border border-white/25`
@@ -1024,13 +1231,35 @@ export default function LauncherStudio({
                     >
                       {item.icon}
                     </div>
-                    <span className="text-[10px] sm:text-[11px] text-white/90 truncate max-w-full">
+                    <span className="text-[10px] sm:text-[11px] text-white/90 text-center leading-tight truncate whitespace-nowrap max-w-full">
                       {item.label}
                     </span>
                   </button>
                 ))}
               </div>
             </div>
+            </div>
+            </div>
+          </div>
+
+          {/* Subtle Page Indicator Dots (Swipe Right for Left Page, Swipe Left for Main Home) */}
+          <div className="relative z-10 flex items-center justify-center gap-2 pb-1.5 shrink-0">
+            <button
+              type="button"
+              aria-label="Go to Left Page"
+              onClick={() => setSimPage(0)}
+              className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                simPage === 0 ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/65'
+              }`}
+            />
+            <button
+              type="button"
+              aria-label="Go to Main Home Page"
+              onClick={() => setSimPage(1)}
+              className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                simPage === 1 ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/65'
+              }`}
+            />
           </div>
 
           {/* BOTTOM 7-ICON-ONLY DOCK BAR (Taller bar & larger Material Icons) */}
