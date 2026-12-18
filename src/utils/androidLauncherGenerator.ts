@@ -67,7 +67,31 @@ export type DockIconKey =
   | 'fuel'
   | 'volume'
   | 'star'
-  | 'tune';
+  | 'tune'
+  | 'spotify'
+  | 'youtube'
+  | 'yt_music'
+  | 'google_maps'
+  | 'waze'
+  | 'android_auto'
+  | 'carplay'
+  | 'poweramp'
+  | 'podcasts'
+  | 'audiobook'
+  | 'streaming'
+  | 'sirius'
+  | 'netflix'
+  | 'plex'
+  | 'chrome'
+  | 'play_store'
+  | 'files'
+  | 'gallery'
+  | 'whatsapp'
+  | 'telegram'
+  | 'contacts'
+  | 'wifi'
+  | 'usb'
+  | 'parking';
 
 export interface MaterialDockIconDef {
   key: DockIconKey;
@@ -223,6 +247,149 @@ export const MATERIAL_DOCK_ICONS: MaterialDockIconDef[] = [
     pathData:
       'M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z',
   },
+  {
+    key: 'spotify',
+    label: 'Spotify',
+    pathData:
+      'M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2zM6.6,9.2c3.2,-0.95 7.2,-0.75 10.6,1.05c0.45,0.24 0.62,0.8 0.38,1.25c-0.24,0.45 -0.8,0.62 -1.25,0.38c-2.95,-1.56 -6.45,-1.74 -9.21,-0.92c-0.49,0.15 -1.01,-0.13 -1.16,-0.62c-0.15,-0.49 0.13,-1.01 0.64,-1.14zM7.3,12.5c2.65,-0.75 5.95,-0.55 8.65,0.9c0.4,0.22 0.55,0.72 0.33,1.12c-0.22,0.4 -0.72,0.55 -1.12,0.33c-2.3,-1.24 -5.15,-1.42 -7.41,-0.78c-0.44,0.12 -0.9,-0.13 -1.02,-0.57c-0.12,-0.44 0.13,-0.88 0.57,-1.0zM8.1,15.6c2.1,-0.52 4.65,-0.35 6.75,0.78c0.35,0.19 0.48,0.63 0.29,0.98c-0.19,0.35 -0.63,0.48 -0.98,0.29c-1.75,-0.94 -3.9,-1.08 -5.7,-0.64c-0.39,0.1 -0.78,-0.14 -0.88,-0.53c-0.1,-0.39 0.14,-0.78 0.52,-0.88z',
+  },
+  {
+    key: 'youtube',
+    label: 'YouTube',
+    pathData:
+      'M21.58,7.19c-0.23,-0.86 -0.91,-1.54 -1.77,-1.77C18.25,5 12,5 12,5s-6.25,0 -7.81,0.42c-0.86,0.23 -1.54,0.91 -1.77,1.77C2,8.75 2,12 2,12s0,3.25 0.42,4.81c0.23,0.86 0.91,1.54 1.77,1.77C5.75,19 12,19 12,19s6.25,0 7.81,-0.42c0.86,-0.23 1.54,-0.91 1.77,-1.77C22,15.25 22,12 22,12s0,-3.25 -0.42,-4.81zM10,15V9l5.2,3L10,15z',
+  },
+  {
+    key: 'yt_music',
+    label: 'YT Music',
+    pathData:
+      'M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2zM10,16.5v-9l6,4.5L10,16.5z',
+  },
+  {
+    key: 'google_maps',
+    label: 'Google Maps',
+    pathData:
+      'M12,2C8.13,2 5,5.13 5,9c0,5.25 7,13 7,13s7,-7.75 7,-13c0,-3.87 -3.13,-7 -7,-7zM12,11.5c-1.38,0 -2.5,-1.12 -2.5,-2.5s1.12,-2.5 2.5,-2.5s2.5,1.12 2.5,2.5S13.38,11.5 12,11.5z',
+  },
+  {
+    key: 'waze',
+    label: 'Waze',
+    pathData:
+      'M21.71,11.29l-9,-9c-0.39,-0.39 -1.02,-0.39 -1.41,0l-9,9c-0.39,0.39 -0.39,1.02 0,1.41l9,9c0.39,0.39 1.02,0.39 1.41,0l9,-9c0.39,-0.38 0.39,-1.01 0,-1.41zM14,14.5V12h-4v3H8v-4c0,-0.55 0.45,-1 1,-1h5V7.5l3.5,3.5L14,14.5z',
+  },
+  {
+    key: 'android_auto',
+    label: 'Android Auto',
+    pathData:
+      'M12,1C5.93,1 1,5.93 1,12s4.93,11 11,11s11,-4.93 11,-11S18.07,1 12,1zM15.57,17L12,15.42L8.43,17l-0.37,-0.37L12,7l3.95,9.63L15.57,17z',
+  },
+  {
+    key: 'carplay',
+    label: 'CarPlay',
+    pathData:
+      'M4,6h18V4H4c-1.1,0 -2,0.9 -2,2v11H0v3h14v-3H4V6zM23,8h-6c-0.55,0 -1,0.45 -1,1v10c0,0.55 0.45,1 1,1h6c0.55,0 1,-0.45 1,-1V9c0,-0.55 -0.45,-1 -1,-1zM22,17h-4v-7h4V17z',
+  },
+  {
+    key: 'poweramp',
+    label: 'Poweramp',
+    pathData:
+      'M11,21h-1l1,-7H7.5c-0.58,0 -0.57,-0.32 -0.38,-0.66c0.19,-0.34 0.05,-0.08 0.07,-0.12C8.48,10.94 10.42,7.54 13,3h1l-1,7h3.5c0.49,0 0.56,0.33 0.47,0.51l-0.07,0.15C12.96,17.55 11,21 11,21z',
+  },
+  {
+    key: 'podcasts',
+    label: 'Podcasts',
+    pathData:
+      'M12,1c-6.08,0 -11,4.92 -11,11c0,3.62 1.75,6.83 4.44,8.84l1.2,-1.6C4.43,17.59 3,14.96 3,12c0,-4.97 4.03,-9 9,-9s9,4.03 9,9c0,2.96 -1.43,5.59 -3.64,7.24l1.2,1.6C21.25,18.83 23,15.62 23,12C23,5.92 18.08,1 12,1zM12,5c-3.87,0 -7,3.13 -7,7c0,2.39 1.2,4.5 3.03,5.76l1.15,-1.65C7.86,15.2 7,13.7 7,12c0,-2.76 2.24,-5 5,-5s5,2.24 5,5c0,1.7 -0.86,3.2 -2.18,4.11l1.15,1.65C17.8,16.5 19,14.39 19,12C19,8.13 15.87,5 12,5zM12,9c-1.66,0 -3,1.34 -3,3c0,1.31 0.84,2.42 2,2.83V22h2v-7.17c1.16,-0.41 2,-1.52 2,-2.83C15,10.34 13.66,9 12,9z',
+  },
+  {
+    key: 'audiobook',
+    label: 'Audible',
+    pathData:
+      'M21,5c-1.11,-0.35 -2.33,-0.5 -3.5,-0.5c-1.95,0 -4.05,0.4 -5.5,1.5c-1.45,-1.1 -3.55,-1.5 -5.5,-1.5S2.45,4.9 1,6v14.65c0,0.25 0.25,0.5 0.5,0.5c0.1,0 0.15,-0.05 0.25,-0.05C3.1,20.45 5.05,20 6.5,20c1.95,0 4.05,0.4 5.5,1.5c1.35,-0.85 3.8,-1.5 5.5,-1.5c1.65,0 3.35,0.3 4.75,1.05c0.1,0.05 0.15,0.05 0.25,0.05c0.25,0 0.5,-0.25 0.5,-0.5V6C22.4,5.55 21.75,5.25 21,5zM21,18.5c-1.1,-0.35 -2.3,-0.5 -3.5,-0.5c-1.7,0 -4.15,0.65 -5.5,1.5V8c1.35,-0.85 3.8,-1.5 5.5,-1.5c1.2,0 2.4,0.15 3.5,0.5V18.5z',
+  },
+  {
+    key: 'streaming',
+    label: 'Stream / EQ',
+    pathData:
+      'M7,18h2V6H7v12zM11,22h2V2h-2v20zM3,14h2v-4H3v4zM15,18h2V6h-2v12zM19,10v4h2v-4h-2z',
+  },
+  {
+    key: 'sirius',
+    label: 'Live Radio',
+    pathData:
+      'M7.76,16.24l-1.41,1.41C4.78,16.1 4,14.05 4,12c0,-2.05 0.78,-4.1 2.34,-5.66l1.41,1.41C6.59,8.93 6,10.46 6,12S6.59,15.07 7.76,16.24zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2s2,-0.9 2,-2S13.1,10 12,10zM16.24,16.24l1.41,1.41C19.22,16.1 20,14.05 20,12c0,-2.05 -0.78,-4.1 -2.34,-5.66l-1.41,1.41C17.41,8.93 18,10.46 18,12S17.41,15.07 16.24,16.24zM19.07,4.93l-1.41,1.41C19.1,7.79 20,9.79 20,12s-0.9,4.21 -2.34,5.66l1.41,1.41C20.88,17.26 22,14.76 22,12S20.88,6.74 19.07,4.93zM4.93,4.93C3.12,6.74 2,9.24 2,12s1.12,5.26 2.93,7.07l1.41,-1.41C4.9,16.21 4,14.21 4,12s0.9,-4.21 2.34,-5.66L4.93,4.93z',
+  },
+  {
+    key: 'netflix',
+    label: 'Netflix / TV',
+    pathData:
+      'M21,6h-7.59l3.29,-3.29L16,2l-4,4l-4,-4l-0.71,0.71L10.59,6H3c-1.1,0 -2,0.89 -2,2v12c0,1.1 0.9,2 2,2h18c1.1,0 2,-0.9 2,-2V8c0,-1.11 -0.9,-2 -2,-2zM21,20H3V8h18v12zM9,10v8l7,-4z',
+  },
+  {
+    key: 'plex',
+    label: 'Plex / Movies',
+    pathData:
+      'M18,3v2h-2V3H8v2H6V3H4v18h2v-2h2v2h8v-2h2v2h2V3H18zM8,17H6v-2h2V17zM8,13H6v-2h2V13zM8,9H6V7h2V9zM18,17h-2v-2h2V17zM18,13h-2v-2h2V13zM18,9h-2V7h2V9z',
+  },
+  {
+    key: 'chrome',
+    label: 'Chrome / Web',
+    pathData:
+      'M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM18.92,8h-2.95c-0.32,-1.25 -0.78,-2.45 -1.38,-3.56C16.43,5.07 17.96,6.35 18.92,8zM12,4.04c0.83,1.2 1.48,2.53 1.91,3.96h-3.82C10.52,6.57 11.17,5.24 12,4.04zM4.26,14C4.1,13.36 4,12.69 4,12s0.1,-1.36 0.26,-2h3.38c-0.08,0.66 -0.14,1.32 -0.14,2s0.06,1.34 0.14,2H4.26zM5.08,16h2.95c0.32,1.25 0.78,2.45 1.38,3.56C7.57,18.93 6.04,17.66 5.08,16zM8.03,8H5.08c0.96,-1.66 2.49,-2.93 4.33,-3.56C8.81,5.55 8.35,6.75 8.03,8zM12,19.96c-0.83,-1.2 -1.48,-2.53 -1.91,-3.96h3.82C13.48,17.43 12.83,18.76 12,19.96zM14.34,14H9.66c-0.09,-0.66 -0.16,-1.32 -0.16,-2s0.07,-1.35 0.16,-2h4.68c0.09,0.65 0.16,1.32 0.16,2S14.43,13.34 14.34,14zM14.59,19.56c0.6,-1.11 1.06,-2.31 1.38,-3.56h2.95C17.96,17.65 16.43,18.93 14.59,19.56zM16.36,14c0.08,-0.66 0.14,-1.32 0.14,-2s-0.06,-1.34 -0.14,-2h3.38c0.16,0.64 0.26,1.31 0.26,2s-0.1,1.36 -0.26,2H16.36z',
+  },
+  {
+    key: 'play_store',
+    label: 'Play Store',
+    pathData:
+      'M16,6V4c0,-1.11 -0.89,-2 -2,-2h-4c-1.11,0 -2,0.89 -2,2v2H2v13c0,1.11 0.89,2 2,2h16c1.11,0 2,-0.89 2,-2V6H16zM10,4h4v2h-4V4zM9,18V9l7.5,4L9,18z',
+  },
+  {
+    key: 'files',
+    label: 'Files',
+    pathData:
+      'M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z',
+  },
+  {
+    key: 'gallery',
+    label: 'Photos',
+    pathData:
+      'M22,16V4c0,-1.1 -0.9,-2 -2,-2H8c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2zM11,12l2.03,2.71L16,11l4,5H8L11,12zM2,6v14c0,1.1 0.9,2 2,2h14v-2H4V6H2z',
+  },
+  {
+    key: 'whatsapp',
+    label: 'WhatsApp',
+    pathData:
+      'M21,6h-2v9H6v2c0,0.55 0.45,1 1,1h11l4,4V7C22,6.45 21.55,6 21,6zM17,12V3c0,-0.55 -0.45,-1 -1,-1H3C2.45,2 2,2.45 2,3v14l4,-4h10C16.55,13 17,12.55 17,12z',
+  },
+  {
+    key: 'telegram',
+    label: 'Telegram',
+    pathData: 'M2.01,21L23,12L2.01,3L2,10l15,2l-15,2z',
+  },
+  {
+    key: 'contacts',
+    label: 'Contacts',
+    pathData:
+      'M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4s-4,1.79 -4,4S9.79,12 12,12zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2C20,15.34 14.67,14 12,14z',
+  },
+  {
+    key: 'wifi',
+    label: 'Wi-Fi',
+    pathData:
+      'M1,9l2,2c4.97,-4.97 13.03,-4.97 18,0l2,-2C16.93,2.93 7.08,2.93 1,9zM9,17l3,3l3,-3c-1.65,-1.66 -4.34,-1.66 -6,0zM5,13l2,2c2.76,-2.76 7.24,-2.76 10,0l2,-2C15.14,9.14 8.87,9.14 5,13z',
+  },
+  {
+    key: 'usb',
+    label: 'USB Media',
+    pathData:
+      'M15,7v4h1v2h-3V5h2l-3,-4l-3,4h2v8H8v-2.07c0.7,-0.37 1.2,-1.08 1.2,-1.93c0,-1.21 -0.99,-2.2 -2.2,-2.2S4.8,7.79 4.8,9c0,0.85 0.5,1.56 1.2,1.93V13c0,1.11 0.89,2 2,2h3v3.05c-0.71,0.37 -1.2,1.1 -1.2,1.95c0,1.22 0.99,2.2 2.2,2.2s2.2,-0.98 2.2,-2.2c0,-0.85 -0.49,-1.58 -1.2,-1.95V15h3c1.11,0 2,-0.89 2,-2v-2h1V7H15z',
+  },
+  {
+    key: 'parking',
+    label: 'Parking',
+    pathData:
+      'M13,3H6v18h4v-6h3c3.31,0 6,-2.69 6,-6S16.31,3 13,3zM13.2,11H10V7h3.2c1.1,0 2,0.9 2,2S14.3,11 13.2,11z',
+  },
 ];
 
 export interface DockSlotConfig {
@@ -294,23 +461,44 @@ export const DOCK_APP_PRESETS: DockAppPreset[] = [
   },
   {
     id: 'spotify',
-    label: 'Spotify / Music',
+    label: 'Spotify',
     packageName: 'com.spotify.music',
-    iconKey: 'music',
+    iconKey: 'spotify',
     actionType: 'app',
   },
   {
     id: 'poweramp',
     label: 'Poweramp',
     packageName: 'com.maxmpz.audioplayer',
-    iconKey: 'music',
+    iconKey: 'poweramp',
     actionType: 'app',
   },
   {
     id: 'yt-music',
     label: 'YouTube Music',
     packageName: 'com.google.android.apps.youtube.music',
-    iconKey: 'music',
+    iconKey: 'yt_music',
+    actionType: 'app',
+  },
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    packageName: 'com.google.android.youtube',
+    iconKey: 'youtube',
+    actionType: 'app',
+  },
+  {
+    id: 'google-maps',
+    label: 'Google Maps',
+    packageName: 'com.google.android.apps.maps',
+    iconKey: 'google_maps',
+    actionType: 'app',
+  },
+  {
+    id: 'waze',
+    label: 'Waze Navigation',
+    packageName: 'com.waze',
+    iconKey: 'waze',
     actionType: 'app',
   },
   {
@@ -325,6 +513,34 @@ export const DOCK_APP_PRESETS: DockAppPreset[] = [
     label: 'ZLINK5 (CarPlay / AA)',
     packageName: 'com.zjinnova.zlink',
     iconKey: 'zlink',
+    actionType: 'app',
+  },
+  {
+    id: 'netflix',
+    label: 'Netflix',
+    packageName: 'com.netflix.mediaclient',
+    iconKey: 'netflix',
+    actionType: 'app',
+  },
+  {
+    id: 'chrome',
+    label: 'Chrome Browser',
+    packageName: 'com.android.chrome',
+    iconKey: 'chrome',
+    actionType: 'app',
+  },
+  {
+    id: 'play-store',
+    label: 'Google Play Store',
+    packageName: 'com.android.vending',
+    iconKey: 'play_store',
+    actionType: 'app',
+  },
+  {
+    id: 'files',
+    label: 'File Manager',
+    packageName: 'com.android.documentsui',
+    iconKey: 'files',
     actionType: 'app',
   },
   {
@@ -5594,12 +5810,19 @@ ${[0, 1, 2, 3, 4, 5, 6]
 
   const readmeMd = `# ${cfg.appName} (UIS8581A / MCU ZA001 · 1280×720)
 
-Custom automotive Android Home Launcher built to match your **1280×720 stock cobalt-violet 3-column glass layout** while adding:
-- **Car & Speedometer / CoMaps PiP** inside the left hero card (choose between Generic Car and Fusion in Launcher Settings; tap for CoMaps split-window, long-press for full screen)
-- **Shared Dynamic Bluetooth Music + NavRadio+ Card** on the right that automatically switches based on whichever audio source is playing
-- **BT Connected Card** in the middle that launches your head unit's Bluetooth connection app
-- **Built-in Launcher Options** inside the App Drawer (and pinnable to any bottom dock slot: toggle km/h vs mph, switch Classic vs Center Speed layout, switch left card mode, choose car graphic, check GitHub OTA updates)
-- **7 Customizable Bottom Icon Dock Buttons** (tap to launch, **long-press any dock icon or any app in the App Drawer to pin to the bottom bar**)
+Custom automotive Android Home Launcher built for **1280×720 landscape car head units** with a cobalt-violet frosted-glass 3-column dashboard.
+
+## Supported Platforms & Compatibility
+- **Primary Target:** **Unisoc UIS8581A** Android car head units with **MCU ZA001** running **HCN** firmware (\`1280×720\` landscape, Android 10–13)
+- **Android Requirement:** **Android 7.0+ (API 24+)** (\`minSdk 24\`, \`targetSdk 31\`)
+- **Other Compatible Head Units:** Works on most landscape Android car head units (Unisoc UIS7862 / UIS8581A / UIS8141, FYT / SYU, Topway TS10/TS18, QF, Snapdragon, MTK/Allwinner) across landscape resolutions (\`1024×600\`, \`1280×720\`, \`2000×1200\`). Long-press any bottom dock icon or App Drawer item to remap shortcuts for your unit's installed apps.
+
+## Highlights
+- **Speedometer & Navigation Card:** Live GPS speed (\`km/h\` or \`mph\`), selectable Generic Car or Fusion graphic, plus in-card map & CoMaps modes
+- **Shared Dynamic Bluetooth Music + NavRadio+ Card:** Live metadata, album art, audio visualizer, and background switching when swiping the media card
+- **BT Connected Card:** Live Bluetooth connection indicator in the clock column
+- **Built-in Launcher Options:** Located in the App Drawer (and pinnable to any bottom dock slot) for units, Classic vs Center Speed layout, themes, car graphic, 49 Material Icons, and GitHub OTA updates
+- **7 Customizable Bottom Icon Dock Buttons:** Tap to launch; long-press any dock icon or App Drawer app to customize apps and Material Icons
 
 ## Build a Versioned Installable \`.apk\` on GitHub (No PC Required)
 1. Unzip this folder and push/upload the files to a repository on [github.com](https://github.com).

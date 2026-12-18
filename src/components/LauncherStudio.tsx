@@ -1351,14 +1351,14 @@ export default function LauncherStudio({
                       presetId: 'spotify',
                       label: 'Spotify',
                       packageName: 'com.spotify.music',
-                      iconKey: 'music' as DockIconKey,
+                      iconKey: 'spotify' as DockIconKey,
                       actionType: 'app' as const,
                     },
                     {
                       presetId: 'poweramp',
                       label: 'Poweramp',
                       packageName: 'com.maxmpz.audioplayer',
-                      iconKey: 'headphones' as DockIconKey,
+                      iconKey: 'poweramp' as DockIconKey,
                       actionType: 'app' as const,
                     },
                     {
@@ -1393,7 +1393,7 @@ export default function LauncherStudio({
                       presetId: 'yt-music',
                       label: 'YT Music',
                       packageName: 'com.google.android.apps.youtube.music',
-                      iconKey: 'music' as DockIconKey,
+                      iconKey: 'yt_music' as DockIconKey,
                       actionType: 'app' as const,
                     },
                   ]
