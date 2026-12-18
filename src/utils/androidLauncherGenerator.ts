@@ -159,7 +159,7 @@ export const MATERIAL_DOCK_ICONS: MaterialDockIconDef[] = [
   },
   {
     key: 'speed',
-    label: 'Speed / OBD',
+    label: 'Speedometer',
     pathData:
       'M20.38,8.57l-1.23,1.85a8,8 0 0,1 -0.22,7.58H5.07A8,8 0 0,1 15.58,6.85l1.85,-1.23A10,10 0 0,0 3.35,19a2,2 0 0,0 1.72,1h13.85a2,2 0 0,0 1.74,-1a10,10 0 0,0 -0.27,-10.44zM10.59,15.41a2,2 0 0,0 2.83,0l5.66,-8.49l-8.49,5.66a2,2 0 0,0 0,2.83z',
   },
@@ -433,8 +433,8 @@ export interface LauncherProjectConfig {
 export const STOCK_THEME_PRESETS: LauncherThemePreset[] = [
   {
     id: 'stock-photo-indigo',
-    name: 'Stock Cobalt Violet (Your Photo)',
-    subtitle: 'Exact luminous blue-indigo-violet frosted glass theme from your unit',
+    name: 'Stock Cobalt Violet',
+    subtitle: 'Luminous blue-indigo-violet frosted glass theme',
     palette: {
       background: '#27337A',
       bgGradientStart: '#2A4094',
@@ -1010,7 +1010,6 @@ dependencies {
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     ${
@@ -1621,148 +1620,6 @@ class MediaMonitorService : NotificationListenerService() {
 }
 `;
 
-  const launcherPagerViewKt = `package ${cfg.packageId}
-
-import android.content.Context
-import android.util.AttributeSet
-import android.view.MotionEvent
-import android.view.VelocityTracker
-import android.view.ViewConfiguration
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import kotlin.math.abs
-
-/**
- * Full-width snap-paging HorizontalScrollView for multi-page car launcher navigation:
- * - Page 0: Left Quick Apps & Shortcuts page (swipe right from Main Home)
- * - Page 1: Main 3-Column Home Page (default starting page)
- */
-class LauncherPagerView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : HorizontalScrollView(context, attrs, defStyleAttr) {
-
-    var currentPage: Int = 1
-        private set
-
-    var onPageChangedListener: ((Int) -> Unit)? = null
-
-    private var initialScrollApplied = false
-    private var velocityTracker: VelocityTracker? = null
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private var downX = 0f
-    private var downY = 0f
-
-    init {
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = OVER_SCROLL_NEVER
-    }
-
-    private fun pageCount(): Int {
-        val track = getChildAt(0) as? LinearLayout ?: return 1
-        return track.childCount.coerceAtLeast(1)
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val pageWidth = MeasureSpec.getSize(widthMeasureSpec)
-        val pageHeight = MeasureSpec.getSize(heightMeasureSpec)
-        val track = getChildAt(0) as? LinearLayout
-        if (track != null && pageWidth > 0 && pageHeight > 0) {
-            for (i in 0 until track.childCount) {
-                val child = track.getChildAt(i)
-                val lp = child.layoutParams
-                if (lp.width != pageWidth || lp.height != pageHeight) {
-                    lp.width = pageWidth
-                    lp.height = pageHeight
-                    child.layoutParams = lp
-                }
-            }
-        }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
-        val w = width
-        if (w > 0 && (!initialScrollApplied || changed)) {
-            initialScrollApplied = true
-            scrollTo(currentPage * w, 0)
-        }
-    }
-
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = ev.x
-                downY = ev.y
-                velocityTracker?.recycle()
-                velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                velocityTracker?.addMovement(ev)
-                val dx = abs(ev.x - downX)
-                val dy = abs(ev.y - downY)
-                if (dy > dx && dy > touchSlop) {
-                    return false
-                }
-            }
-        }
-        return super.onInterceptTouchEvent(ev)
-    }
-
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (velocityTracker == null) {
-            velocityTracker = VelocityTracker.obtain()
-        }
-        velocityTracker?.addMovement(ev)
-
-        return when (ev.actionMasked) {
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val w = width.coerceAtLeast(1)
-                val count = pageCount()
-                velocityTracker?.computeCurrentVelocity(1000)
-                val vx = velocityTracker?.xVelocity ?: 0f
-                velocityTracker?.recycle()
-                velocityTracker = null
-
-                val target = when {
-                    vx > 450f -> (currentPage - 1).coerceAtLeast(0)
-                    vx < -450f -> (currentPage + 1).coerceAtMost(count - 1)
-                    else -> ((scrollX + w / 2) / w).coerceIn(0, count - 1)
-                }
-                snapToPage(target, smooth = true)
-                true
-            }
-            else -> super.onTouchEvent(ev)
-        }
-    }
-
-    override fun fling(velocityX: Int) {
-        // Handled by exact page snapping on ACTION_UP
-    }
-
-    fun snapToPage(page: Int, smooth: Boolean = true) {
-        val count = pageCount()
-        val target = page.coerceIn(0, count - 1)
-        val changed = target != currentPage
-        currentPage = target
-        val w = width
-        if (w > 0) {
-            val destX = target * w
-            if (smooth) {
-                smoothScrollTo(destX, 0)
-            } else {
-                scrollTo(destX, 0)
-            }
-        }
-        if (changed) {
-            onPageChangedListener?.invoke(target)
-        }
-    }
-}
-`;
-
   const audioVisualizerViewKt = `package ${cfg.packageId}
 
 import android.Manifest
@@ -2073,290 +1930,6 @@ class AudioVisualizerView @JvmOverloads constructor(
 }
 `;
 
-  const obd2ManagerKt = `package ${cfg.packageId}
-
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothSocket
-import java.io.InputStream
-import java.io.OutputStream
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
-
-data class Obd2Snapshot(
-    val connected: Boolean = false,
-    val connecting: Boolean = false,
-    val deviceName: String = "",
-    val statusText: String = "OBD · Tap to Connect",
-    val rpm: Int? = null,
-    val coolantC: Int? = null,
-    val voltage: Float? = null,
-    val loadPct: Int? = null,
-    val intakeC: Int? = null,
-    val throttlePct: Int? = null
-)
-
-/**
- * Direct Classic Bluetooth SPP (RFCOMM) OBD-II poller designed for Vgate vLinker
- * (vLinker FD / FD+ / MC+ / BM+ -Android) and ELM327 adapters on UIS8581A head units.
- */
-class Obd2Manager(
-    private val onUpdate: (Obd2Snapshot) -> Unit
-) {
-    companion object {
-        private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-        private val VOLT_REGEX = Regex("(\\\\d+\\\\.\\\\d+)")
-    }
-
-    private val running = AtomicBoolean(false)
-    @Volatile
-    private var socket: BluetoothSocket? = null
-    @Volatile
-    private var workerThread: Thread? = null
-    @Volatile
-    private var activeAddress: String? = null
-
-    fun isActive(): Boolean = running.get()
-
-    @SuppressLint("MissingPermission")
-    fun connect(address: String, displayName: String) {
-        if (running.get() && activeAddress == address) return
-        disconnect()
-        running.set(true)
-        activeAddress = address
-        val shortName = displayName.ifBlank { "OBD-II" }
-        onUpdate(
-            Obd2Snapshot(
-                connected = false,
-                connecting = true,
-                deviceName = shortName,
-                statusText = "Connecting \$shortName..."
-            )
-        )
-
-        val thread = Thread {
-            try {
-                @Suppress("DEPRECATION")
-                val adapter = BluetoothAdapter.getDefaultAdapter()
-                if (adapter == null || !adapter.isEnabled) {
-                    emitDisconnected("Bluetooth is OFF")
-                    return@Thread
-                }
-                try {
-                    if (adapter.isDiscovering) adapter.cancelDiscovery()
-                } catch (_: Throwable) {
-                }
-
-                val device = adapter.getRemoteDevice(address)
-                val sock = openRfcommSocket(device)
-                if (sock == null || !running.get()) {
-                    emitDisconnected("Could not connect to \$shortName")
-                    return@Thread
-                }
-                socket = sock
-                val input = sock.inputStream
-                val output = sock.outputStream
-
-                // Standard ELM327 / Vgate vLinker initialization sequence
-                sendCommand(output, input, "ATZ", 1800)
-                Thread.sleep(350)
-                sendCommand(output, input, "ATE0", 900)
-                sendCommand(output, input, "ATL0", 900)
-                sendCommand(output, input, "ATS0", 900)
-                sendCommand(output, input, "ATH0", 900)
-                sendCommand(output, input, "ATSP0", 1200)
-
-                var snapshot = Obd2Snapshot(
-                    connected = true,
-                    connecting = false,
-                    deviceName = shortName,
-                    statusText = "\$shortName · Connected"
-                )
-                onUpdate(snapshot)
-
-                var cycle = 0
-                while (running.get() && sock.isConnected) {
-                    val rpmResp = sendCommand(output, input, "010C", 1100)
-                    val rpm = parseRpm(rpmResp) ?: snapshot.rpm
-
-                    val loadResp = sendCommand(output, input, "0104", 1000)
-                    val load = parsePercent(loadResp, "4104") ?: snapshot.loadPct
-
-                    val throttleResp = sendCommand(output, input, "0111", 1000)
-                    val throttle = parsePercent(throttleResp, "4111") ?: snapshot.throttlePct
-
-                    var coolant = snapshot.coolantC
-                    var intake = snapshot.intakeC
-                    var volts = snapshot.voltage
-
-                    // Poll slower-changing thermal & voltage PIDs every 3rd cycle for snappy RPM response
-                    if (cycle % 3 == 0) {
-                        val coolantResp = sendCommand(output, input, "0105", 1000)
-                        coolant = parseTempC(coolantResp, "4105") ?: coolant
-
-                        val intakeResp = sendCommand(output, input, "010F", 1000)
-                        intake = parseTempC(intakeResp, "410F") ?: intake
-
-                        val voltResp = sendCommand(output, input, "ATRV", 1000)
-                        volts = parseVoltage(voltResp) ?: volts
-                    }
-                    cycle++
-
-                    snapshot = snapshot.copy(
-                        connected = true,
-                        connecting = false,
-                        rpm = rpm,
-                        coolantC = coolant,
-                        voltage = volts,
-                        loadPct = load,
-                        intakeC = intake,
-                        throttlePct = throttle
-                    )
-                    onUpdate(snapshot)
-                    Thread.sleep(160)
-                }
-            } catch (_: Throwable) {
-                if (running.get()) {
-                    emitDisconnected("OBD Disconnected · Tap to Retry")
-                }
-            } finally {
-                closeSocketQuietly()
-                running.set(false)
-                activeAddress = null
-            }
-        }
-        workerThread = thread
-        thread.start()
-    }
-
-    fun disconnect() {
-        running.set(false)
-        activeAddress = null
-        closeSocketQuietly()
-        try {
-            workerThread?.interrupt()
-        } catch (_: Throwable) {
-        }
-        workerThread = null
-        onUpdate(Obd2Snapshot())
-    }
-
-    private fun emitDisconnected(status: String) {
-        running.set(false)
-        activeAddress = null
-        closeSocketQuietly()
-        onUpdate(Obd2Snapshot(connected = false, connecting = false, statusText = status))
-    }
-
-    private fun closeSocketQuietly() {
-        try {
-            socket?.close()
-        } catch (_: Throwable) {
-        }
-        socket = null
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun openRfcommSocket(device: BluetoothDevice): BluetoothSocket? {
-        // 1. Standard secure SPP RFCOMM socket
-        try {
-            val s = device.createRfcommSocketToServiceRecord(SPP_UUID)
-            s.connect()
-            return s
-        } catch (_: Throwable) {
-        }
-        // 2. Insecure SPP RFCOMM socket (helps on UIS8581A / Android 10-13 stacks)
-        try {
-            val s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-            s.connect()
-            return s
-        } catch (_: Throwable) {
-        }
-        // 3. Direct RFCOMM channel 1 reflection fallback
-        try {
-            val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-            val s = method.invoke(device, 1) as BluetoothSocket
-            s.connect()
-            return s
-        } catch (_: Throwable) {
-        }
-        return null
-    }
-
-    private fun sendCommand(
-        output: OutputStream,
-        input: InputStream,
-        cmd: String,
-        timeoutMs: Long
-    ): String {
-        if (!running.get()) return ""
-        try {
-            while (input.available() > 0) {
-                input.read()
-            }
-            output.write(("\$cmd\\r").toByteArray(Charsets.US_ASCII))
-            output.flush()
-        } catch (_: Throwable) {
-            return ""
-        }
-
-        val sb = StringBuilder()
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (running.get() && System.currentTimeMillis() < deadline) {
-            try {
-                if (input.available() > 0) {
-                    val b = input.read()
-                    if (b < 0) break
-                    val ch = b.toChar()
-                    if (ch == '>') break
-                    sb.append(ch)
-                } else {
-                    Thread.sleep(15)
-                }
-            } catch (_: Throwable) {
-                break
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun extractHexBytesAfter(raw: String, prefix: String, byteCount: Int): IntArray? {
-        val cleaned = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
-        val idx = cleaned.indexOf(prefix)
-        if (idx < 0) return null
-        val start = idx + prefix.length
-        if (cleaned.length < start + byteCount * 2) return null
-        val out = IntArray(byteCount)
-        for (i in 0 until byteCount) {
-            val pair = cleaned.substring(start + i * 2, start + i * 2 + 2)
-            out[i] = pair.toIntOrNull(16) ?: return null
-        }
-        return out
-    }
-
-    private fun parseRpm(raw: String): Int? {
-        val bytes = extractHexBytesAfter(raw, "410C", 2) ?: return null
-        return ((bytes[0] * 256) + bytes[1]) / 4
-    }
-
-    private fun parseTempC(raw: String, prefix: String): Int? {
-        val bytes = extractHexBytesAfter(raw, prefix, 1) ?: return null
-        return bytes[0] - 40
-    }
-
-    private fun parsePercent(raw: String, prefix: String): Int? {
-        val bytes = extractHexBytesAfter(raw, prefix, 1) ?: return null
-        return ((bytes[0] * 100) / 255).coerceIn(0, 100)
-    }
-
-    private fun parseVoltage(raw: String): Float? {
-        val match = VOLT_REGEX.find(raw) ?: return null
-        return match.groupValues[1].toFloatOrNull()
-    }
-}
-`;
-
   const mainActivityKt = `package ${cfg.packageId}
 
 import android.Manifest
@@ -2375,7 +1948,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -2397,7 +1969,6 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -2459,8 +2030,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_BOUND_WIDGET_ID = "bound_widget_id"
         private const val KEY_DOCK_PREFIX = "dock_slot_pkg_"
         private const val KEY_DOCK_ICON_PREFIX = "dock_slot_icon_"
-        private const val KEY_OBD_DEVICE_ADDR = "obd_device_addr"
-        private const val KEY_OBD_DEVICE_NAME = "obd_device_name"
         private const val KEY_USE_MPH = "launcher_use_mph"
         private const val KEY_SHOW_MAP = "launcher_show_map"
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
@@ -2503,17 +2072,6 @@ ${kotlinThemePresets}
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var rootWallpaper: FrameLayout
-    private lateinit var workspacePager: LauncherPagerView
-    private lateinit var dotPage0: View
-    private lateinit var dotPage1: View
-    private lateinit var txtLeftPageClock: TextView
-    private lateinit var txtLeftPageSpeed: TextView
-    private lateinit var btnObdConnect: TextView
-    private lateinit var obdGaugeCards: List<LinearLayout>
-    private lateinit var obdGaugeValues: List<TextView>
-    private lateinit var obdGaugeUnits: List<TextView>
-    private lateinit var obdGaugeStatuses: List<TextView>
-    private lateinit var obdGaugeBars: List<ProgressBar>
     private lateinit var pageMainHomeColumns: LinearLayout
     private lateinit var colSpeed: LinearLayout
     private lateinit var colClockBt: LinearLayout
@@ -2584,8 +2142,6 @@ ${kotlinThemePresets}
     private var selectedIconPickerSlot = 0
     private var isCoMapsPipActive = false
     private var btAclConnectedCount = 0
-    private var obd2Manager: Obd2Manager? = null
-    private var lastObdSnapshot = Obd2Snapshot()
     private var showingRadioSource = false
 
     private val clockReceiver = object : BroadcastReceiver() {
@@ -2621,52 +2177,6 @@ ${kotlinThemePresets}
         appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
 
         rootWallpaper = findViewById(R.id.rootWallpaper)
-        workspacePager = findViewById(R.id.workspacePager)
-        dotPage0 = findViewById(R.id.dotPage0)
-        dotPage1 = findViewById(R.id.dotPage1)
-        txtLeftPageClock = findViewById(R.id.txtLeftPageClock)
-        txtLeftPageSpeed = findViewById(R.id.txtLeftPageSpeed)
-        btnObdConnect = findViewById(R.id.btnObdConnect)
-        obdGaugeCards = listOf(
-            findViewById(R.id.obdCard0),
-            findViewById(R.id.obdCard1),
-            findViewById(R.id.obdCard2),
-            findViewById(R.id.obdCard3),
-            findViewById(R.id.obdCard4),
-            findViewById(R.id.obdCard5)
-        )
-        obdGaugeValues = listOf(
-            findViewById(R.id.obdVal0),
-            findViewById(R.id.obdVal1),
-            findViewById(R.id.obdVal2),
-            findViewById(R.id.obdVal3),
-            findViewById(R.id.obdVal4),
-            findViewById(R.id.obdVal5)
-        )
-        obdGaugeUnits = listOf(
-            findViewById(R.id.obdUnit0),
-            findViewById(R.id.obdUnit1),
-            findViewById(R.id.obdUnit2),
-            findViewById(R.id.obdUnit3),
-            findViewById(R.id.obdUnit4),
-            findViewById(R.id.obdUnit5)
-        )
-        obdGaugeStatuses = listOf(
-            findViewById(R.id.obdStatus0),
-            findViewById(R.id.obdStatus1),
-            findViewById(R.id.obdStatus2),
-            findViewById(R.id.obdStatus3),
-            findViewById(R.id.obdStatus4),
-            findViewById(R.id.obdStatus5)
-        )
-        obdGaugeBars = listOf(
-            findViewById(R.id.obdBar0),
-            findViewById(R.id.obdBar1),
-            findViewById(R.id.obdBar2),
-            findViewById(R.id.obdBar3),
-            findViewById(R.id.obdBar4),
-            findViewById(R.id.obdBar5)
-        )
         pageMainHomeColumns = findViewById(R.id.pageMainHomeColumns)
         colSpeed = findViewById(R.id.colSpeed)
         colClockBt = findViewById(R.id.colClockBt)
@@ -2779,7 +2289,6 @@ ${kotlinThemePresets}
         homeLayout = prefs.getString(KEY_HOME_LAYOUT, DEFAULT_HOME_LAYOUT) ?: DEFAULT_HOME_LAYOUT
         currentThemeId = prefs.getString(KEY_THEME_ID, DEFAULT_THEME_ID) ?: DEFAULT_THEME_ID
         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
-        txtLeftPageSpeed.text = "0 \${if (useMph) "mph" else "km/h"}"
         applyCarGraphic()
         applyHomeLayout()
         syncLeftCardVisibility()
@@ -2790,7 +2299,6 @@ ${kotlinThemePresets}
         setupLeftCard()
         setupWidgetHost()
         setupMediaControls()
-        setupLeftPage()
         setupCustomizableDock()
         setupAppDrawer()
         setupLauncherSettingsOverlay()
@@ -2816,9 +2324,6 @@ ${kotlinThemePresets}
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         isCoMapsPipActive = false
-        if (workspacePager.currentPage != 1) {
-            workspacePager.snapToPage(1, smooth = true)
-        }
     }
 
     override fun onStart() {
@@ -2866,7 +2371,6 @@ ${kotlinThemePresets}
 
     override fun onDestroy() {
         mediaVisualizer.onHostPause()
-        obd2Manager?.disconnect()
         super.onDestroy()
     }
 
@@ -2920,7 +2424,6 @@ ${kotlinThemePresets}
         val ampmStr = SimpleDateFormat("a", Locale.getDefault()).format(now).uppercase()
         txtClock.text = timeStr
         txtClockAmPm.text = ampmStr
-        txtLeftPageClock.text = "\$timeStr \$ampmStr"
         txtDate.text = SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(now)
         txtWeekday.text = SimpleDateFormat("EEEE", Locale.getDefault()).format(now)
     }
@@ -2977,9 +2480,6 @@ ${kotlinThemePresets}
     }
 
     private fun toggleCoMapsPipFromDock() {
-        if (workspacePager.currentPage != 1) {
-            workspacePager.snapToPage(1, smooth = true)
-        }
         when (navLaunchMode) {
             NAV_MODE_IN_CARD -> {
                 if (showMapCard || isCoMapsPipActive) {
@@ -3037,262 +2537,6 @@ ${kotlinThemePresets}
         }
     }
 
-    private fun setupLeftPage() {
-        obd2Manager = Obd2Manager { snapshot ->
-            lastObdSnapshot = snapshot
-            runOnUiThread {
-                renderObdGauges(snapshot)
-            }
-        }
-
-        workspacePager.onPageChangedListener = { page ->
-            updatePageIndicatorDots(page)
-            if (page == 0) {
-                autoConnectSavedObdIfNeeded()
-            }
-        }
-        updatePageIndicatorDots(workspacePager.currentPage)
-
-        dotPage0.setOnClickListener { workspacePager.snapToPage(0, smooth = true) }
-        dotPage1.setOnClickListener { workspacePager.snapToPage(1, smooth = true) }
-        findViewById<View>(R.id.btnGoToMainPage).setOnClickListener {
-            workspacePager.snapToPage(1, smooth = true)
-        }
-
-        btnObdConnect.setOnClickListener {
-            showObdAdapterPickerDialog()
-        }
-
-        obdGaugeCards.forEach { card ->
-            card.setOnClickListener {
-                if (!lastObdSnapshot.connected && !lastObdSnapshot.connecting) {
-                    showObdAdapterPickerDialog()
-                }
-            }
-        }
-
-        renderObdGauges(lastObdSnapshot)
-    }
-
-    private fun autoConnectSavedObdIfNeeded() {
-        val mgr = obd2Manager ?: return
-        if (mgr.isActive()) return
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedAddr = prefs.getString(KEY_OBD_DEVICE_ADDR, "")?.trim().orEmpty()
-        val savedName = prefs.getString(KEY_OBD_DEVICE_NAME, "vLinker")?.trim().orEmpty()
-        if (savedAddr.isNotEmpty()) {
-            mgr.connect(savedAddr, savedName)
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun showObdAdapterPickerDialog() {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val pairedList = mutableListOf<Pair<String, String>>()
-        try {
-            @Suppress("DEPRECATION")
-            val adapter = BluetoothAdapter.getDefaultAdapter()
-            if (adapter != null && adapter.isEnabled) {
-                val bonded = adapter.bondedDevices.orEmpty().sortedByDescending { dev ->
-                    val n = (dev.name ?: "").lowercase()
-                    when {
-                        n.contains("vlinker") -> 3
-                        n.contains("obd") || n.contains("elm") -> 2
-                        n.contains("veepeak") || n.contains("carista") -> 1
-                        else -> 0
-                    }
-                }
-                for (dev in bonded) {
-                    val label = (dev.name ?: "Bluetooth Device").trim()
-                    pairedList.add(label to dev.address)
-                }
-            }
-        } catch (_: Throwable) {
-        }
-
-        if (pairedList.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("Pair Vgate vLinker / OBD-II")
-                .setMessage(
-                    "No paired Bluetooth adapters found yet.\\n\\n" +
-                        "1. Plug in your Vgate vLinker and turn ignition ON.\\n" +
-                        "2. Tap Open Bluetooth Settings below and pair 'vLinker ...-Android' (PIN 1234).\\n" +
-                        "3. Come back and tap the OBD button to connect."
-                )
-                .setPositiveButton("Open Bluetooth Settings") { _, _ ->
-                    try {
-                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    } catch (_: Exception) {
-                    }
-                }
-                .setNegativeButton("Close", null)
-                .show()
-            return
-        }
-
-        val labels = pairedList.map { "\${it.first}  (\${it.second})" }.toTypedArray()
-        val builder = AlertDialog.Builder(this)
-            .setTitle("Select OBD-II Bluetooth Adapter")
-            .setItems(labels) { _, which ->
-                val (name, addr) = pairedList[which]
-                prefs.edit()
-                    .putString(KEY_OBD_DEVICE_ADDR, addr)
-                    .putString(KEY_OBD_DEVICE_NAME, name)
-                    .apply()
-                obd2Manager?.connect(addr, name)
-            }
-            .setNeutralButton("Pair New (BT Settings)") { _, _ ->
-                try {
-                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                } catch (_: Exception) {
-                }
-            }
-            .setNegativeButton("Close", null)
-
-        if (lastObdSnapshot.connected || lastObdSnapshot.connecting) {
-            builder.setPositiveButton("Disconnect") { _, _ ->
-                obd2Manager?.disconnect()
-            }
-        }
-        builder.show()
-    }
-
-    private fun renderObdGauges(snap: Obd2Snapshot) {
-        btnObdConnect.text = snap.statusText
-        val density = resources.displayMetrics.density
-        btnObdConnect.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 10f * density
-            when {
-                snap.connected -> {
-                    setColor(Color.parseColor("#3334D399"))
-                    setStroke((1f * density).toInt(), Color.parseColor("#886EE7B7"))
-                }
-                snap.connecting -> {
-                    setColor(Color.parseColor("#3338BDF8"))
-                    setStroke((1f * density).toInt(), Color.parseColor("#887DD3FC"))
-                }
-                else -> {
-                    setColor(Color.parseColor("#24FFFFFF"))
-                    setStroke((1f * density).toInt(), Color.parseColor("#44FFFFFF"))
-                }
-            }
-        }
-
-        val tempUnit = if (useMph) "°F" else "°C"
-        val formatTemp = { c: Int ->
-            if (useMph) ((c * 9) / 5 + 32) else c
-        }
-
-        // 0: Engine RPM
-        val rpm = snap.rpm
-        obdGaugeValues[0].text = if (rpm != null) String.format(Locale.US, "%,d", rpm) else "--"
-        obdGaugeUnits[0].text = "RPM"
-        obdGaugeStatuses[0].text = when {
-            !snap.connected -> "Waiting for adapter"
-            rpm == null -> "Reading..."
-            rpm > 5500 -> "High RPM"
-            rpm < 1000 -> "Idle"
-            else -> "Cruising"
-        }
-        obdGaugeBars[0].progress = if (rpm != null) ((rpm * 100) / 7000).coerceIn(0, 100) else 0
-        obdGaugeBars[0].progressTintList = ColorStateList.valueOf(
-            Color.parseColor(if (rpm != null && rpm > 5500) "#FB7185" else "#38BDF8")
-        )
-
-        // 1: Coolant Temp
-        val coolantC = snap.coolantC
-        obdGaugeValues[1].text = if (coolantC != null) formatTemp(coolantC).toString() else "--"
-        obdGaugeUnits[1].text = tempUnit
-        obdGaugeStatuses[1].text = when {
-            !snap.connected -> "Waiting for adapter"
-            coolantC == null -> "Reading..."
-            coolantC >= 105 -> "Running Hot"
-            coolantC < 65 -> "Warming Up"
-            else -> "Normal Temp"
-        }
-        obdGaugeBars[1].progress = if (coolantC != null) (((coolantC - 40) * 100) / 80).coerceIn(5, 100) else 0
-        obdGaugeBars[1].progressTintList = ColorStateList.valueOf(
-            Color.parseColor(
-                when {
-                    coolantC != null && coolantC >= 105 -> "#FB7185"
-                    coolantC != null && coolantC < 65 -> "#60A5FA"
-                    else -> "#34D399"
-                }
-            )
-        )
-
-        // 2: Battery Voltage
-        val volts = snap.voltage
-        obdGaugeValues[2].text = if (volts != null) String.format(Locale.US, "%.1f", volts) else "--"
-        obdGaugeUnits[2].text = "V"
-        obdGaugeStatuses[2].text = when {
-            !snap.connected -> "Waiting for adapter"
-            volts == null -> "Reading..."
-            volts < 12.2f -> "Low Voltage"
-            volts > 15.0f -> "High Voltage"
-            else -> "Charging OK"
-        }
-        obdGaugeBars[2].progress = if (volts != null) (((volts - 11.0f) / 4.5f) * 100f).toInt().coerceIn(5, 100) else 0
-        obdGaugeBars[2].progressTintList = ColorStateList.valueOf(
-            Color.parseColor(if (volts != null && volts < 12.2f) "#FBBF24" else "#38BDF8")
-        )
-
-        // 3: Engine Load
-        val load = snap.loadPct
-        obdGaugeValues[3].text = load?.toString() ?: "--"
-        obdGaugeUnits[3].text = "%"
-        obdGaugeStatuses[3].text = when {
-            !snap.connected -> "Waiting for adapter"
-            load == null -> "Reading..."
-            load > 75 -> "Heavy Load"
-            else -> "Calculated Load"
-        }
-        obdGaugeBars[3].progress = load?.coerceIn(0, 100) ?: 0
-        obdGaugeBars[3].progressTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-
-        // 4: Intake Air Temp
-        val intakeC = snap.intakeC
-        obdGaugeValues[4].text = if (intakeC != null) formatTemp(intakeC).toString() else "--"
-        obdGaugeUnits[4].text = tempUnit
-        obdGaugeStatuses[4].text = when {
-            !snap.connected -> "Waiting for adapter"
-            intakeC == null -> "Reading..."
-            else -> "Manifold IAT"
-        }
-        obdGaugeBars[4].progress = if (intakeC != null) (((intakeC + 10) * 100) / 80).coerceIn(5, 100) else 0
-        obdGaugeBars[4].progressTintList = ColorStateList.valueOf(Color.parseColor("#60A5FA"))
-
-        // 5: Throttle Position
-        val throttle = snap.throttlePct
-        obdGaugeValues[5].text = throttle?.toString() ?: "--"
-        obdGaugeUnits[5].text = "%"
-        obdGaugeStatuses[5].text = when {
-            !snap.connected -> "Waiting for adapter"
-            throttle == null -> "Reading..."
-            else -> "Throttle Position"
-        }
-        obdGaugeBars[5].progress = throttle?.coerceIn(0, 100) ?: 0
-        obdGaugeBars[5].progressTintList = ColorStateList.valueOf(Color.parseColor("#A78BFA"))
-    }
-
-    private fun updatePageIndicatorDots(activePage: Int) {
-        val density = resources.displayMetrics.density
-        val dots = listOf(dotPage0, dotPage1)
-        dots.forEachIndexed { idx, dot ->
-            val isActive = idx == activePage
-            val lp = dot.layoutParams
-            lp.width = ((if (isActive) 20f else 7f) * density).toInt()
-            lp.height = (7f * density).toInt()
-            dot.layoutParams = lp
-            dot.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 4f * density
-                setColor(Color.parseColor(if (isActive) "#FFFFFFFF" else "#66FFFFFF"))
-            }
-        }
-    }
-
     private fun getInstalledVersionName(): String {
         return try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
@@ -3327,12 +2571,7 @@ ${kotlinThemePresets}
             useMph = false
             prefs.edit().putBoolean(KEY_USE_MPH, false).apply()
             txtSpeedUnit.text = "km/h"
-            if (lastLocation != null) {
-                lastLocation?.let { onLocationChanged(it) }
-            } else {
-                txtLeftPageSpeed.text = "0 km/h"
-            }
-            renderObdGauges(lastObdSnapshot)
+            lastLocation?.let { onLocationChanged(it) }
             syncSettingsOverlayUi()
         }
 
@@ -3340,12 +2579,7 @@ ${kotlinThemePresets}
             useMph = true
             prefs.edit().putBoolean(KEY_USE_MPH, true).apply()
             txtSpeedUnit.text = "mph"
-            if (lastLocation != null) {
-                lastLocation?.let { onLocationChanged(it) }
-            } else {
-                txtLeftPageSpeed.text = "0 mph"
-            }
-            renderObdGauges(lastObdSnapshot)
+            lastLocation?.let { onLocationChanged(it) }
             syncSettingsOverlayUi()
         }
 
@@ -3640,7 +2874,6 @@ ${kotlinThemePresets}
         }
         clockCard.background = makeGlassCard(18f)
         middleStatusCard.background = makeGlassCard(18f)
-        obdGaugeCards.forEach { it.background = makeGlassCard(18f) }
 
         rightMusicCard.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -4265,12 +3498,6 @@ ${kotlinThemePresets}
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         if (freeformCardBounds && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            if (workspacePager.currentPage != 1) {
-                workspacePager.snapToPage(1, smooth = false)
-                workspacePager.post { launchCoMaps(freeformCardBounds = true) }
-                return
-            }
-
             try {
                 val bounds = computeLeftCardBounds()
                 val opts = ActivityOptions.makeBasic().setLaunchBounds(bounds)
@@ -4426,7 +3653,6 @@ ${kotlinThemePresets}
                     downX = event.x
                     downY = event.y
                     isSwipingCard = false
-                    workspacePager.requestDisallowInterceptTouchEvent(true)
                     false
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -4446,7 +3672,6 @@ ${kotlinThemePresets}
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    workspacePager.requestDisallowInterceptTouchEvent(false)
                     val dx = event.x - downX
                     if (isSwipingCard) {
                         isSwipingCard = false
@@ -4461,7 +3686,6 @@ ${kotlinThemePresets}
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    workspacePager.requestDisallowInterceptTouchEvent(false)
                     if (isSwipingCard) {
                         isSwipingCard = false
                         txtTrackTitle.animate().translationX(0f).setDuration(150).start()
@@ -4666,7 +3890,6 @@ ${kotlinThemePresets}
         val rawSpeed = if (useMph) location.speed * 2.23694f else location.speed * 3.6f
         val spdInt = rawSpeed.toInt()
         txtSpeed.text = spdInt.toString()
-        txtLeftPageSpeed.text = "\$spdInt \${if (useMph) "mph" else "km/h"}"
         val pt = GeoPoint(location.latitude, location.longitude)
         mapView.controller.animateTo(pt)
         if (carMarker == null) {
@@ -4691,9 +3914,6 @@ ${kotlinThemePresets}
             }
             appDrawerOverlay.visibility == View.VISIBLE -> {
                 appDrawerOverlay.visibility = View.GONE
-            }
-            workspacePager.currentPage != 1 -> {
-                workspacePager.snapToPage(1, smooth = true)
             }
         }
     }
@@ -4741,315 +3961,12 @@ ${kotlinThemePresets}
         android:orientation="vertical"
         android:paddingTop="14dp">
 
-        <!-- Swipeable 2-Page Workspace: Page 0 (Left Shortcuts Page) | Page 1 (Main Home Page) -->
-        <${cfg.packageId}.LauncherPagerView
-            android:id="@+id/workspacePager"
+        <!-- MAIN HOME WORKSPACE: 3-Column Frosted Glass Layout -->
+        <FrameLayout
+            android:id="@+id/pageMainHome"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:fillViewport="true"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:orientation="horizontal">
-
-                <!-- PAGE 0 (LEFT PAGE): Live OBD-II Gauges (Vgate vLinker / ELM327 Classic Bluetooth) -->
-                <LinearLayout
-                    android:id="@+id/pageLeftObd"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="18dp"
-                    android:paddingBottom="6dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginBottom="10dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="OBD-II Live Gauges"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="20sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnObdConnect"
-                            android:layout_width="wrap_content"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="14dp"
-                            android:background="@drawable/bg_pill_inactive"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:paddingHorizontal="14dp"
-                            android:text="OBD · Tap to Connect"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1" />
-
-                        <TextView
-                            android:id="@+id/txtLeftPageSpeed"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="10dp"
-                            android:background="@drawable/bg_pill_inactive"
-                            android:fontFamily="monospace"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="4dp"
-                            android:text="0 ${cfg.speedUnit === 'MPH' ? 'mph' : 'km/h'}"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/txtLeftPageClock"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
-                            android:fontFamily="monospace"
-                            android:text="1:13 PM"
-                            android:textColor="@color/launcher_text_secondary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnGoToMainPage"
-                            android:layout_width="wrap_content"
-                            android:layout_height="38dp"
-                            android:background="@drawable/bg_pill_inactive"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:paddingHorizontal="16dp"
-                            android:text="Main Home ›"
-                            android:textColor="@color/launcher_text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <!-- Row 1: RPM, Coolant Temp, Battery Voltage -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_marginBottom="12dp"
-                        android:layout_weight="1"
-                        android:orientation="horizontal">
-
-${[
-  { i: 0, title: 'ENGINE RPM', unit: 'RPM' },
-  { i: 1, title: 'COOLANT TEMP', unit: cfg.speedUnit === 'MPH' ? '°F' : '°C' },
-  { i: 2, title: 'BATTERY', unit: 'V' },
-]
-  .map(
-    (g) => `                        <LinearLayout
-                            android:id="@+id/obdCard${g.i}"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"${g.i < 2 ? '\n                            android:layout_marginEnd="12dp"' : ''}
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_glass_card"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:orientation="vertical"
-                            android:padding="18dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:fontFamily="monospace"
-                                    android:text="${g.title}"
-                                    android:textColor="#CCFFFFFF"
-                                    android:textSize="13sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/obdStatus${g.i}"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:ellipsize="end"
-                                    android:maxLines="1"
-                                    android:text="Waiting for adapter"
-                                    android:textColor="#99FFFFFF"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="0dp"
-                                android:layout_weight="1" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="bottom"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:id="@+id/obdVal${g.i}"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="--"
-                                    android:textColor="@color/launcher_text_primary"
-                                    android:textSize="54sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/obdUnit${g.i}"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:layout_marginBottom="6dp"
-                                    android:text="${g.unit}"
-                                    android:textColor="@color/launcher_text_secondary"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="0dp"
-                                android:layout_weight="1" />
-
-                            <ProgressBar
-                                android:id="@+id/obdBar${g.i}"
-                                style="?android:attr/progressBarStyleHorizontal"
-                                android:layout_width="match_parent"
-                                android:layout_height="10dp"
-                                android:max="100"
-                                android:progress="0"
-                                android:progressBackgroundTint="#26FFFFFF"
-                                android:progressTint="#38BDF8" />
-                        </LinearLayout>`
-  )
-  .join('\n\n')}
-                    </LinearLayout>
-
-                    <!-- Row 2: Engine Load, Intake Air Temp, Throttle Position -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:orientation="horizontal">
-
-${[
-  { i: 3, title: 'ENGINE LOAD', unit: '%' },
-  { i: 4, title: 'INTAKE AIR', unit: cfg.speedUnit === 'MPH' ? '°F' : '°C' },
-  { i: 5, title: 'THROTTLE', unit: '%' },
-]
-  .map(
-    (g) => `                        <LinearLayout
-                            android:id="@+id/obdCard${g.i}"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"${g.i < 5 ? '\n                            android:layout_marginEnd="12dp"' : ''}
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_glass_card"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:orientation="vertical"
-                            android:padding="18dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:fontFamily="monospace"
-                                    android:text="${g.title}"
-                                    android:textColor="#CCFFFFFF"
-                                    android:textSize="13sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/obdStatus${g.i}"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:ellipsize="end"
-                                    android:maxLines="1"
-                                    android:text="Waiting for adapter"
-                                    android:textColor="#99FFFFFF"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="0dp"
-                                android:layout_weight="1" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="bottom"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:id="@+id/obdVal${g.i}"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="--"
-                                    android:textColor="@color/launcher_text_primary"
-                                    android:textSize="54sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/obdUnit${g.i}"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:layout_marginBottom="6dp"
-                                    android:text="${g.unit}"
-                                    android:textColor="@color/launcher_text_secondary"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="0dp"
-                                android:layout_weight="1" />
-
-                            <ProgressBar
-                                android:id="@+id/obdBar${g.i}"
-                                style="?android:attr/progressBarStyleHorizontal"
-                                android:layout_width="match_parent"
-                                android:layout_height="10dp"
-                                android:max="100"
-                                android:progress="0"
-                                android:progressBackgroundTint="#26FFFFFF"
-                                android:progressTint="#38BDF8" />
-                        </LinearLayout>`
-  )
-  .join('\n\n')}
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Glass Layout -->
-                <FrameLayout
-                    android:id="@+id/pageMainHome"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent">
+            android:layout_weight="1">
 
                 <LinearLayout
                     android:id="@+id/pageMainHomeColumns"
@@ -5057,7 +3974,7 @@ ${[
                     android:layout_height="match_parent"
                     android:orientation="horizontal"
                     android:paddingHorizontal="18dp"
-                    android:paddingBottom="6dp">
+                    android:paddingBottom="14dp">
 
             <!-- SPEED / CAR / MAP HERO COLUMN (Left in Classic · Middle in Center Speed) -->
             <LinearLayout
@@ -5511,32 +4428,7 @@ ${[
                     android:layout_weight="28" />
             </LinearLayout>
                 </LinearLayout>
-                </FrameLayout>
-            </LinearLayout>
-        </${cfg.packageId}.LauncherPagerView>
-
-        <!-- Page Indicator Dots (Tap or Swipe between Left Page and Main Home) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="18dp"
-            android:gravity="center"
-            android:orientation="horizontal">
-
-            <View
-                android:id="@+id/dotPage0"
-                android:layout_width="7dp"
-                android:layout_height="7dp"
-                android:layout_marginEnd="8dp"
-                android:clickable="true"
-                android:focusable="true" />
-
-            <View
-                android:id="@+id/dotPage1"
-                android:layout_width="20dp"
-                android:layout_height="7dp"
-                android:clickable="true"
-                android:focusable="true" />
-        </LinearLayout>
+        </FrameLayout>
 
         <!-- BOTTOM 7-ICON DOCK BAR (Tap to Launch · Long-Press Any Icon to Change App or Material Icon) -->
         <LinearLayout
@@ -5607,7 +4499,7 @@ ${dockButtonsXml}
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
-        android:padding="24dp"
+        android:padding="20dp"
         android:visibility="gone">
 
         <!-- Header -->
@@ -5618,8 +4510,8 @@ ${dockButtonsXml}
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="26dp"
-                android:layout_height="26dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:contentDescription="Settings"
                 android:src="@drawable/ic_dock_settings"
                 android:tint="#7DD3FC" />
@@ -5627,25 +4519,25 @@ ${dockButtonsXml}
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:text="Launcher Settings"
                 android:textColor="#FFFFFF"
-                android:textSize="22sp"
+                android:textSize="28sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnCloseSettings"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_pill_active"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingHorizontal="22dp"
+                android:paddingHorizontal="24dp"
                 android:text="✕  Close"
                 android:textColor="#1E1B4B"
-                android:textSize="16sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -5653,7 +4545,7 @@ ${dockButtonsXml}
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:layout_weight="1"
             android:orientation="horizontal">
 
@@ -5674,13 +4566,14 @@ ${dockButtonsXml}
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:text="SPEEDOMETER UNITS"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="5dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -5695,7 +4588,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="km/h"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5709,7 +4602,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="mph"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -5724,13 +4617,14 @@ ${dockButtonsXml}
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:text="HOME LAYOUT"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="5dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -5745,7 +4639,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Classic"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5759,7 +4653,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Center Speed"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -5774,13 +4668,14 @@ ${dockButtonsXml}
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:text="SPEED CARD VIEW"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="5dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -5795,7 +4690,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Car &amp; Speed"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5809,7 +4704,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="CoMaps PiP"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -5824,13 +4719,14 @@ ${dockButtonsXml}
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:text="CAR GRAPHIC"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="5dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -5845,7 +4741,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Generic Car"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5859,7 +4755,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Fusion"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -5874,14 +4770,15 @@ ${dockButtonsXml}
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:text="BOTTOM DOCK ICONS"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <LinearLayout
                     android:id="@+id/btnOpenDockIcons"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="5dp"
                     android:background="@drawable/bg_pill_inactive"
                     android:clickable="true"
                     android:focusable="true"
@@ -5890,8 +4787,8 @@ ${dockButtonsXml}
                     android:paddingHorizontal="16dp">
 
                     <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:contentDescription="Dock Icons"
                         android:src="@drawable/ic_dock_apps" />
 
@@ -5901,7 +4798,7 @@ ${dockButtonsXml}
                         android:layout_marginStart="10dp"
                         android:text="Change Dock Icons (Material Icons)"
                         android:textColor="#FFFFFF"
-                        android:textSize="16sp"
+                        android:textSize="19sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
@@ -5914,7 +4811,7 @@ ${dockButtonsXml}
                 android:layout_weight="1"
                 android:background="@drawable/bg_settings_card"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="18dp">
 
                 <!-- Color Theme -->
                 <TextView
@@ -5922,12 +4819,13 @@ ${dockButtonsXml}
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:text="COLOR THEME"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="13sp" />
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    android:layout_height="64dp"
                     android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
@@ -5946,8 +4844,8 @@ ${dockButtonsXml}
 
                         <View
                             android:id="@+id/dotTheme0"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp" />
+                            android:layout_width="18dp"
+                            android:layout_height="18dp" />
 
                         <TextView
                             android:id="@+id/txtTheme0"
@@ -5956,10 +4854,10 @@ ${dockButtonsXml}
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
                             android:ellipsize="end"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:text="${xmlEscape(top4Themes[0].name)}"
                             android:textColor="#FFFFFF"
-                            android:textSize="14sp"
+                            android:textSize="17sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -5977,8 +4875,8 @@ ${dockButtonsXml}
 
                         <View
                             android:id="@+id/dotTheme1"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp" />
+                            android:layout_width="18dp"
+                            android:layout_height="18dp" />
 
                         <TextView
                             android:id="@+id/txtTheme1"
@@ -5987,17 +4885,17 @@ ${dockButtonsXml}
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
                             android:ellipsize="end"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:text="${xmlEscape(top4Themes[1].name)}"
                             android:textColor="#FFFFFF"
-                            android:textSize="14sp"
+                            android:textSize="17sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    android:layout_height="64dp"
                     android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
@@ -6016,8 +4914,8 @@ ${dockButtonsXml}
 
                         <View
                             android:id="@+id/dotTheme2"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp" />
+                            android:layout_width="18dp"
+                            android:layout_height="18dp" />
 
                         <TextView
                             android:id="@+id/txtTheme2"
@@ -6026,10 +4924,10 @@ ${dockButtonsXml}
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
                             android:ellipsize="end"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:text="${xmlEscape(top4Themes[2].name)}"
                             android:textColor="#FFFFFF"
-                            android:textSize="14sp"
+                            android:textSize="17sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -6047,8 +4945,8 @@ ${dockButtonsXml}
 
                         <View
                             android:id="@+id/dotTheme3"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp" />
+                            android:layout_width="18dp"
+                            android:layout_height="18dp" />
 
                         <TextView
                             android:id="@+id/txtTheme3"
@@ -6057,10 +4955,10 @@ ${dockButtonsXml}
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
                             android:ellipsize="end"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:text="${xmlEscape(top4Themes[3].name)}"
                             android:textColor="#FFFFFF"
-                            android:textSize="14sp"
+                            android:textSize="17sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
@@ -6090,8 +4988,9 @@ ${dockButtonsXml}
                         android:layout_weight="1"
                         android:fontFamily="monospace"
                         android:text="GITHUB OTA UPDATE"
-                        android:textColor="#B3FFFFFF"
-                        android:textSize="13sp" />
+                        android:textColor="#D9FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/txtSettingsVersion"
@@ -6099,21 +4998,22 @@ ${dockButtonsXml}
                         android:layout_height="wrap_content"
                         android:fontFamily="monospace"
                         android:text="v1.0.0"
-                        android:textColor="#CCFFFFFF"
-                        android:textSize="13sp" />
+                        android:textColor="#E6FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btnEditGithubRepo"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="14dp"
                         android:clickable="true"
                         android:focusable="true"
-                        android:paddingHorizontal="6dp"
-                        android:paddingVertical="2dp"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="4dp"
                         android:text="Edit Repo"
                         android:textColor="#7DD3FC"
-                        android:textSize="13sp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -6127,13 +5027,13 @@ ${dockButtonsXml}
                     android:focusable="true"
                     android:maxLines="1"
                     android:text="Repo: Tap to set owner/repo"
-                    android:textColor="#99FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="15sp" />
 
                 <TextView
                     android:id="@+id/btnCheckGithubUpdate"
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
+                    android:layout_height="56dp"
                     android:layout_marginTop="10dp"
                     android:background="@drawable/bg_pill_active"
                     android:clickable="true"
@@ -6141,7 +5041,7 @@ ${dockButtonsXml}
                     android:gravity="center"
                     android:text="Check GitHub for Update"
                     android:textColor="#1E1B4B"
-                    android:textSize="16sp"
+                    android:textSize="20sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -6149,8 +5049,8 @@ ${dockButtonsXml}
         <!-- Compact Head-Unit Utilities Strip -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="14dp"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
             android:orientation="horizontal">
 
             <TextView
@@ -6164,8 +5064,8 @@ ${dockButtonsXml}
                 android:focusable="true"
                 android:gravity="center"
                 android:text="Media Access"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp"
+                android:textColor="#F2FFFFFF"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -6179,8 +5079,8 @@ ${dockButtonsXml}
                 android:focusable="true"
                 android:gravity="center"
                 android:text="Default Home"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp"
+                android:textColor="#F2FFFFFF"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -6194,8 +5094,8 @@ ${dockButtonsXml}
                 android:focusable="true"
                 android:gravity="center"
                 android:text="Reset Dock"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp"
+                android:textColor="#F2FFFFFF"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -6209,8 +5109,8 @@ ${dockButtonsXml}
                 android:focusable="true"
                 android:gravity="center"
                 android:text="Nav: In-Card"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp"
+                android:textColor="#F2FFFFFF"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -6223,8 +5123,8 @@ ${dockButtonsXml}
                 android:focusable="true"
                 android:gravity="center"
                 android:text="Car Settings"
-                android:textColor="#E6FFFFFF"
-                android:textSize="14sp"
+                android:textColor="#F2FFFFFF"
+                android:textSize="17sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
@@ -6590,16 +5490,8 @@ Custom automotive Android Home Launcher built to match your **1280×720 stock co
       content: launcherUpdaterKt,
     },
     {
-      path: `app/src/main/java/${pkgPath}/LauncherPagerView.kt`,
-      content: launcherPagerViewKt,
-    },
-    {
       path: `app/src/main/java/${pkgPath}/AudioVisualizerView.kt`,
       content: audioVisualizerViewKt,
-    },
-    {
-      path: `app/src/main/java/${pkgPath}/Obd2Manager.kt`,
-      content: obd2ManagerKt,
     },
     {
       path: 'app/src/main/res/xml/update_file_paths.xml',

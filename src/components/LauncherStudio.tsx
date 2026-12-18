@@ -346,16 +346,6 @@ export default function LauncherStudio({
   const [simSettingsOpen, setSimSettingsOpen] = useState<boolean>(false);
   const [simIconPickerSlot, setSimIconPickerSlot] = useState<number | null>(null);
   const [studioIconPickerSlot, setStudioIconPickerSlot] = useState<number | null>(null);
-  const [simPage, setSimPage] = useState<0 | 1>(1);
-  const [simSwipeOffset, setSimSwipeOffset] = useState<number>(0);
-  const [simIsSwiping, setSimIsSwiping] = useState<boolean>(false);
-  const swipeStartRef = React.useRef<{ x: number; y: number; active: boolean; moved: boolean }>({
-    x: 0,
-    y: 0,
-    active: false,
-    moved: false,
-  });
-  const justSwipedRef = React.useRef<boolean>(false);
   const [mediaSwipeOffset, setMediaSwipeOffset] = useState<number>(0);
   const mediaSwipeRef = React.useRef<{ x: number; y: number; active: boolean; moved: boolean }>({
     x: 0,
@@ -367,8 +357,6 @@ export default function LauncherStudio({
   const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
-  const [simObdConnected, setSimObdConnected] = useState<boolean>(true);
-  const [simObdPreset, setSimObdPreset] = useState<0 | 1 | 2>(1);
   const [showColorsXmlInput, setShowColorsXmlInput] = useState<boolean>(false);
   const [colorsXmlPaste, setColorsXmlPaste] = useState<string>('');
   const [colorMatchStatus, setColorMatchStatus] = useState<string | null>(null);
@@ -641,7 +629,7 @@ export default function LauncherStudio({
             Stock-Style 1280×720 UIS8581A Car Launcher Builder
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
-            Modeled directly after your head unit photo—cobalt-violet frosted glass cards, left speedometer/CoMaps hero panel, center clock + BT Connected slot, right media card with swipeable BT Music &amp; NavRadio+, 7 customizable bottom dock icons, and Launcher Options inside the App Drawer (pinnable to the bottom bar).
+            Cobalt-violet frosted glass cards, speedometer/CoMaps hero panel, clock + BT Connected slot, media card with swipeable BT Music &amp; NavRadio+, 7 customizable bottom dock icons, and Launcher Options inside the App Drawer (pinnable to the bottom bar).
           </p>
         </div>
 
@@ -663,40 +651,14 @@ export default function LauncherStudio({
               Interactive 1280×720 Head Unit Preview (Stock Layout Match)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Swipe right on the screen to view live OBD-II gauges (Vgate vLinker), click the speedometer card, or test any bottom dock icon.
+              Click the speedometer card, swipe the media card to switch BT Music / NavRadio+, or test any bottom dock icon.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setSimPage(0)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                  simPage === 0
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                OBD Gauges
-              </button>
-              <button
-                type="button"
-                onClick={() => setSimPage(1)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                  simPage === 1
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-sky-400'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Main Home
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
                 onClick={() => {
-                  setSimPage(1);
                   setLauncherCfg((prev) => ({
                     ...prev,
                     leftCardMode: 'speedometer-road',
@@ -713,7 +675,6 @@ export default function LauncherStudio({
               <button
                 type="button"
                 onClick={() => {
-                  setSimPage(1);
                   setLauncherCfg((prev) => ({
                     ...prev,
                     leftCardMode: 'comaps-map',
@@ -779,7 +740,12 @@ export default function LauncherStudio({
               <button
                 type="button"
                 aria-label="Back"
-                onClick={() => setSimPage(1)}
+                onClick={() => {
+                  setSimIconPickerSlot(null);
+                  setSimSettingsOpen(false);
+                  setSimDrawerOpen(false);
+                  setSimBtAppOpen(false);
+                }}
                 className="opacity-85 hover:opacity-100 cursor-pointer"
               >
                 <Undo2 className="w-3.5 h-3.5" />
@@ -787,7 +753,12 @@ export default function LauncherStudio({
               <button
                 type="button"
                 aria-label="Home"
-                onClick={() => setSimPage(1)}
+                onClick={() => {
+                  setSimIconPickerSlot(null);
+                  setSimSettingsOpen(false);
+                  setSimDrawerOpen(false);
+                  setSimBtAppOpen(false);
+                }}
                 className="opacity-85 hover:opacity-100 cursor-pointer"
               >
                 <Home className="w-3.5 h-3.5" />
@@ -802,259 +773,8 @@ export default function LauncherStudio({
             </div>
           </div>
 
-          {/* Swipeable 2-Page Workspace: Page 0 (Left Shortcuts Page) | Page 1 (Main Home Page) */}
-          <div
-            onPointerDown={(e) => {
-              swipeStartRef.current = {
-                x: e.clientX,
-                y: e.clientY,
-                active: true,
-                moved: false,
-              };
-            }}
-            onPointerMove={(e) => {
-              if (!swipeStartRef.current.active) return;
-              const dx = e.clientX - swipeStartRef.current.x;
-              const dy = e.clientY - swipeStartRef.current.y;
-              if (!swipeStartRef.current.moved) {
-                if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
-                  swipeStartRef.current.moved = true;
-                  setSimIsSwiping(true);
-                } else {
-                  return;
-                }
-              }
-              const clamped =
-                simPage === 1
-                  ? Math.max(-40, Math.min(360, dx))
-                  : Math.max(-360, Math.min(40, dx));
-              setSimSwipeOffset(clamped);
-            }}
-            onPointerUp={(e) => {
-              if (!swipeStartRef.current.active) return;
-              const dx = e.clientX - swipeStartRef.current.x;
-              const wasSwiping = swipeStartRef.current.moved;
-              swipeStartRef.current.active = false;
-              swipeStartRef.current.moved = false;
-              setSimIsSwiping(false);
-              setSimSwipeOffset(0);
-              if (wasSwiping) {
-                justSwipedRef.current = true;
-                window.setTimeout(() => {
-                  justSwipedRef.current = false;
-                }, 0);
-                if (simPage === 1 && dx > 55) {
-                  setSimPage(0);
-                } else if (simPage === 0 && dx < -55) {
-                  setSimPage(1);
-                }
-              }
-            }}
-            onClickCapture={(e) => {
-              if (justSwipedRef.current) {
-                e.preventDefault();
-                e.stopPropagation();
-                justSwipedRef.current = false;
-              }
-            }}
-            onPointerCancel={() => {
-              swipeStartRef.current.active = false;
-              swipeStartRef.current.moved = false;
-              setSimIsSwiping(false);
-              setSimSwipeOffset(0);
-            }}
-            className="relative z-10 flex-1 min-h-0 overflow-hidden touch-pan-y"
-          >
-            <div
-              style={{
-                transform: `translateX(calc(${-simPage * 50}% + ${simSwipeOffset}px))`,
-              }}
-              className={`w-[200%] h-full flex ${
-                simIsSwiping ? '' : 'transition-transform duration-300 ease-out'
-              }`}
-            >
-              {/* PAGE 0 (LEFT PAGE): Live OBD-II Gauges (Vgate vLinker / ELM327) */}
-              <div className="w-1/2 h-full px-4 sm:px-5 pb-1.5 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0 shrink-0">
-                <div className="flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs sm:text-sm font-bold text-white font-display truncate">
-                      OBD-II Live Gauges
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSimObdConnected((c) => !c)}
-                      className={`inline-flex items-center gap-1.5 text-[10px] sm:text-xs font-semibold px-2.5 py-0.5 rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
-                        simObdConnected
-                          ? 'bg-emerald-400/20 border-emerald-300/45 text-emerald-100'
-                          : 'bg-white/10 border-white/20 text-white/75 hover:bg-white/20'
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          simObdConnected ? 'bg-emerald-300' : 'bg-white/45'
-                        }`}
-                      />
-                      <span>
-                        {simObdConnected ? 'vLinker · Connected' : 'OBD · Tap to Connect'}
-                      </span>
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline-block text-[10px] sm:text-xs font-mono text-white/75 bg-white/10 px-2 py-0.5 rounded-md tabular-nums">
-                      {launcherCfg.speedUnit === 'KMH'
-                        ? `${simSpeed} km/h`
-                        : `${Math.round(simSpeed * 0.621)} mph`}{' '}
-                      · 1:13 PM
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSimPage(1)}
-                      className="px-2.5 py-1 rounded-lg bg-white/12 hover:bg-white/22 border border-white/20 text-[11px] sm:text-xs font-semibold text-white transition-colors cursor-pointer"
-                    >
-                      Main Home ›
-                    </button>
-                  </div>
-                </div>
-
-                {(() => {
-                  const presets = [
-                    { rpm: 760, coolantC: 88, volts: 14.1, load: 18, intakeC: 31, throttle: 12 },
-                    { rpm: 2350, coolantC: 91, volts: 14.3, load: 42, intakeC: 27, throttle: 29 },
-                    { rpm: 4850, coolantC: 96, volts: 14.2, load: 81, intakeC: 34, throttle: 76 },
-                  ];
-                  const cur = presets[simObdPreset];
-                  const isMph = launcherCfg.speedUnit === 'MPH';
-                  const toDisplayTemp = (c: number) =>
-                    isMph ? Math.round((c * 9) / 5 + 32) : c;
-                  const tempUnit = isMph ? '°F' : '°C';
-
-                  const gauges = [
-                    {
-                      label: 'ENGINE RPM',
-                      value: simObdConnected ? cur.rpm.toLocaleString() : '--',
-                      unit: 'RPM',
-                      pct: simObdConnected ? Math.min(100, Math.round((cur.rpm / 7000) * 100)) : 0,
-                      status: !simObdConnected
-                        ? 'Waiting for adapter'
-                        : cur.rpm > 5500
-                          ? 'High RPM'
-                          : cur.rpm < 1000
-                            ? 'Idle'
-                            : 'Cruising',
-                      barColor: cur.rpm > 5500 ? '#FB7185' : palette.accent,
-                    },
-                    {
-                      label: 'COOLANT TEMP',
-                      value: simObdConnected ? `${toDisplayTemp(cur.coolantC)}` : '--',
-                      unit: tempUnit,
-                      pct: simObdConnected
-                        ? Math.min(100, Math.max(8, Math.round(((cur.coolantC - 40) / 80) * 100)))
-                        : 0,
-                      status: !simObdConnected
-                        ? 'Waiting for adapter'
-                        : cur.coolantC >= 105
-                          ? 'Running Hot'
-                          : cur.coolantC < 65
-                            ? 'Warming Up'
-                            : 'Normal Temp',
-                      barColor: cur.coolantC >= 105 ? '#FB7185' : '#34D399',
-                    },
-                    {
-                      label: 'BATTERY',
-                      value: simObdConnected ? cur.volts.toFixed(1) : '--',
-                      unit: 'V',
-                      pct: simObdConnected
-                        ? Math.min(100, Math.max(10, Math.round(((cur.volts - 11) / 4.5) * 100)))
-                        : 0,
-                      status: !simObdConnected
-                        ? 'Waiting for adapter'
-                        : cur.volts < 12.2
-                          ? 'Low Voltage'
-                          : 'Charging OK',
-                      barColor: cur.volts < 12.2 ? '#FBBF24' : '#38BDF8',
-                    },
-                    {
-                      label: 'ENGINE LOAD',
-                      value: simObdConnected ? `${cur.load}` : '--',
-                      unit: '%',
-                      pct: simObdConnected ? cur.load : 0,
-                      status: !simObdConnected
-                        ? 'Waiting for adapter'
-                        : cur.load > 75
-                          ? 'Heavy Load'
-                          : 'Calculated Load',
-                      barColor: palette.accent,
-                    },
-                    {
-                      label: 'INTAKE AIR',
-                      value: simObdConnected ? `${toDisplayTemp(cur.intakeC)}` : '--',
-                      unit: tempUnit,
-                      pct: simObdConnected
-                        ? Math.min(100, Math.max(10, Math.round(((cur.intakeC + 10) / 80) * 100)))
-                        : 0,
-                      status: !simObdConnected ? 'Waiting for adapter' : 'Manifold IAT',
-                      barColor: '#60A5FA',
-                    },
-                    {
-                      label: 'THROTTLE',
-                      value: simObdConnected ? `${cur.throttle}` : '--',
-                      unit: '%',
-                      pct: simObdConnected ? cur.throttle : 0,
-                      status: !simObdConnected ? 'Waiting for adapter' : 'Throttle Position',
-                      barColor: '#A78BFA',
-                    },
-                  ];
-
-                  return (
-                    <div className="flex-1 grid grid-cols-3 grid-rows-2 gap-2.5 sm:gap-3.5 min-h-0">
-                      {gauges.map((g) => (
-                        <button
-                          key={g.label}
-                          type="button"
-                          onClick={() =>
-                            setSimObdPreset((p) => ((p + 1) % 3) as 0 | 1 | 2)
-                          }
-                          title="Click to simulate idle / cruise / spirited OBD readings"
-                          style={{
-                            backgroundColor: `${palette.cardBg}5C`,
-                            borderColor: `${palette.border}44`,
-                          }}
-                          className="rounded-2xl border backdrop-blur-md p-3 sm:p-4 flex flex-col justify-between text-left hover:brightness-110 transition-all cursor-pointer min-h-0"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] sm:text-xs font-mono font-semibold tracking-wider text-white/75">
-                              {g.label}
-                            </span>
-                            <span className="text-[10px] sm:text-[11px] text-white/60 truncate">
-                              {g.status}
-                            </span>
-                          </div>
-                          <div className="flex items-baseline gap-1.5 my-1">
-                            <span className="text-2xl sm:text-4xl font-bold tabular-nums text-white leading-none">
-                              {g.value}
-                            </span>
-                            <span className="text-xs sm:text-base font-semibold text-white/75">
-                              {g.unit}
-                            </span>
-                          </div>
-                          <div className="w-full h-2 rounded-full bg-white/12 overflow-hidden">
-                            <div
-                              style={{
-                                width: `${g.pct}%`,
-                                backgroundColor: g.barColor,
-                              }}
-                              className="h-full rounded-full transition-all duration-300"
-                            />
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </div>
-
-              {/* PAGE 1 (MAIN HOME PAGE): 3-Column Frosted Card Area */}
-              <div className="w-1/2 h-full relative flex gap-3 sm:gap-4 px-4 sm:px-5 pb-1.5 min-h-0 min-w-0 shrink-0">
+          {/* MAIN HOME WORKSPACE: 3-Column Frosted Card Area */}
+          <div className="relative z-10 flex-1 flex gap-3 sm:gap-4 px-4 sm:px-5 pb-3 min-h-0 min-w-0">
             {/* SPEED / CAR / MAP HERO COLUMN (Left in Classic · Middle in Center Speed) */}
             <div
               className={`w-[35%] flex flex-col gap-2.5 sm:gap-3 min-h-0 shrink-0 ${
@@ -1487,28 +1207,6 @@ export default function LauncherStudio({
               {/* Lower 28% Spacer (Preserves Exact Card Size & Position) */}
               <div className="flex-[28] min-h-0" />
             </div>
-            </div>
-            </div>
-          </div>
-
-          {/* Subtle Page Indicator Dots (Swipe Right for Left Page, Swipe Left for Main Home) */}
-          <div className="relative z-10 flex items-center justify-center gap-2 pb-1.5 shrink-0">
-            <button
-              type="button"
-              aria-label="Go to Left Page"
-              onClick={() => setSimPage(0)}
-              className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                simPage === 0 ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/65'
-              }`}
-            />
-            <button
-              type="button"
-              aria-label="Go to Main Home Page"
-              onClick={() => setSimPage(1)}
-              className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                simPage === 1 ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/65'
-              }`}
-            />
           </div>
 
           {/* BOTTOM 7-ICON-ONLY DOCK BAR (Taller bar & larger Material Icons) */}
@@ -1842,21 +1540,21 @@ export default function LauncherStudio({
           {simSettingsOpen && (
             <div
               style={{ backgroundColor: `${palette.background}F4` }}
-              className="absolute inset-0 z-20 p-5 flex flex-col gap-3.5 backdrop-blur-md"
+              className="absolute inset-0 z-20 p-4 sm:p-5 flex flex-col gap-3 backdrop-blur-md"
             >
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-white">
-                  <Settings className="w-4 h-4 text-sky-300" />
-                  <span className="text-sm font-bold font-display">
+                <div className="flex items-center gap-2.5 text-white">
+                  <Settings className="w-5 h-5 text-sky-300" />
+                  <span className="text-lg font-bold font-display">
                     Launcher Settings
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSimSettingsOpen(false)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-950 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-bold bg-white text-indigo-950 cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                   <span>Close</span>
                 </button>
               </div>
@@ -1867,10 +1565,10 @@ export default function LauncherStudio({
                     backgroundColor: `${palette.cardBg}70`,
                     borderColor: `${palette.border}55`,
                   }}
-                  className="rounded-xl border p-3 flex flex-col justify-between gap-2 overflow-y-auto"
+                  className="rounded-xl border p-3.5 flex flex-col justify-between gap-2 overflow-y-auto"
                 >
                   <div className="space-y-1">
-                    <div className="text-[11px] font-mono text-white/70">
+                    <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                       SPEEDOMETER UNITS
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -1884,10 +1582,10 @@ export default function LauncherStudio({
                               speedUnit: unit,
                             }))
                           }
-                          className={`py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          className={`py-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                             launcherCfg.speedUnit === unit
                               ? 'bg-white text-indigo-950'
-                              : 'bg-white/10 text-white/85 hover:bg-white/20'
+                              : 'bg-white/10 text-white/90 hover:bg-white/20'
                           }`}
                         >
                           {unit === 'KMH' ? 'km/h' : 'mph'}
@@ -1897,7 +1595,7 @@ export default function LauncherStudio({
                   </div>
 
                   <div className="space-y-1">
-                    <div className="text-[11px] font-mono text-white/70">
+                    <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                       HOME LAYOUT
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -1909,10 +1607,10 @@ export default function LauncherStudio({
                             homeLayout: 'classic',
                           }))
                         }
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                           launcherCfg.homeLayout !== 'center-speed'
                             ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
                         }`}
                       >
                         Classic
@@ -1925,10 +1623,10 @@ export default function LauncherStudio({
                             homeLayout: 'center-speed',
                           }))
                         }
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                           launcherCfg.homeLayout === 'center-speed'
                             ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
                         }`}
                       >
                         Center Speed
@@ -1937,7 +1635,7 @@ export default function LauncherStudio({
                   </div>
 
                   <div className="space-y-1">
-                    <div className="text-[11px] font-mono text-white/70">
+                    <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                       SPEED CARD VIEW
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -1949,10 +1647,10 @@ export default function LauncherStudio({
                             leftCardMode: 'speedometer-road',
                           }))
                         }
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                           launcherCfg.leftCardMode === 'speedometer-road'
                             ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
                         }`}
                       >
                         Car &amp; Speed
@@ -1965,10 +1663,10 @@ export default function LauncherStudio({
                             leftCardMode: 'comaps-map',
                           }))
                         }
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                           launcherCfg.leftCardMode === 'comaps-map'
                             ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
                         }`}
                       >
                         CoMaps PiP
@@ -1976,8 +1674,8 @@ export default function LauncherStudio({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-mono text-white/70">
+                  <div className="space-y-1">
+                    <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                       CAR GRAPHIC
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -1989,10 +1687,10 @@ export default function LauncherStudio({
                             carGraphic: 'generic',
                           }))
                         }
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                           launcherCfg.carGraphic !== 'fusion'
                             ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
                         }`}
                       >
                         Generic Car
@@ -2005,10 +1703,10 @@ export default function LauncherStudio({
                             carGraphic: 'fusion',
                           }))
                         }
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                           launcherCfg.carGraphic === 'fusion'
                             ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/85 hover:bg-white/20'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
                         }`}
                       >
                         Fusion
@@ -2016,8 +1714,8 @@ export default function LauncherStudio({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-mono text-white/70">
+                  <div className="space-y-1">
+                    <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                       BOTTOM DOCK ICONS
                     </div>
                     <button
@@ -2026,9 +1724,9 @@ export default function LauncherStudio({
                         setSimSettingsOpen(false);
                         setSimIconPickerSlot(0);
                       }}
-                      className="w-full py-1.5 px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-2 px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <LayoutGrid className="w-4 h-4" />
                       <span>Change Dock Icons (Material Icons)</span>
                     </button>
                   </div>
@@ -2041,33 +1739,33 @@ export default function LauncherStudio({
                   }}
                   className="rounded-xl border p-3.5 flex flex-col justify-between gap-2 overflow-y-auto"
                 >
-                  <div className="text-[11px] font-mono text-white/70">
+                  <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                     COLOR THEME
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     {STOCK_THEME_PRESETS.slice(0, 4).map((preset) => (
                       <button
                         key={preset.id}
                         type="button"
                         onClick={() => handleSelectThemePreset(preset.id)}
-                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
                           launcherCfg.themeId === preset.id
                             ? 'bg-white/25 border-white/60 text-white'
-                            : 'bg-white/8 border-white/15 text-white/80 hover:bg-white/15'
+                            : 'bg-white/8 border-white/15 text-white/90 hover:bg-white/15'
                         }`}
                       >
                         <span
-                          className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/40"
+                          className="w-4 h-4 rounded-full shrink-0 border border-white/40"
                           style={{ backgroundColor: preset.palette.accent }}
                         />
-                        <span className="text-[11px] font-medium truncate">
+                        <span className="text-sm font-semibold leading-tight line-clamp-2">
                           {preset.name}
                         </span>
                       </button>
                     ))}
                   </div>
-                  <div className="pt-2 border-t border-white/15 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-mono text-white/70">
+                  <div className="pt-2 border-t border-white/15 space-y-2">
+                    <div className="flex items-center justify-between text-xs sm:text-sm font-mono font-semibold text-white/85">
                       <span>GITHUB OTA UPDATE</span>
                       <span>v1.0.0</span>
                     </div>
@@ -2082,9 +1780,9 @@ export default function LauncherStudio({
                           setTimeout(() => setSimUpdateStatus('ready'), 800);
                         }
                       }}
-                      className="w-full py-1.5 px-3 rounded-lg bg-white text-indigo-950 font-semibold text-xs hover:bg-white/90 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-2.5 px-3 rounded-lg bg-white text-indigo-950 font-bold text-sm hover:bg-white/90 transition-colors flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-4 h-4" />
                       <span>
                         {simUpdateStatus === 'idle' && 'Check GitHub for Update'}
                         {simUpdateStatus === 'checking' && 'Checking GitHub Releases...'}
@@ -2178,7 +1876,7 @@ export default function LauncherStudio({
               Customize Your 7 Bottom Dock Icons
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Pre-configured to match the 7 icons in your photo (Navigation, BT, Apps, Settings, Radio, Music, Video). Change any slot here—or long-press any icon directly on your head unit later.
+              Pre-configured with 7 default icons (Navigation, BT, Apps, Settings, Radio, Music, Video). Change any slot here—or long-press any icon directly on your head unit later.
             </p>
           </div>
           <button
