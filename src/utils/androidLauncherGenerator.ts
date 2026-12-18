@@ -1477,6 +1477,10 @@ class MediaMonitorService : NotificationListenerService() {
         var currentState: LiveMediaState = LiveMediaState()
         private var listener: ((LiveMediaState) -> Unit)? = null
         private var activeController: MediaController? = null
+        @Volatile
+        private var instance: MediaMonitorService? = null
+        @Volatile
+        private var allControllers: List<MediaController> = emptyList()
 
         fun isRadioPackage(pkg: String): Boolean {
             return pkg == CONFIGURED_RADIO_PKG ||
@@ -1486,9 +1490,60 @@ class MediaMonitorService : NotificationListenerService() {
                 pkg.contains("radio", ignoreCase = true)
         }
 
+        fun isBtMusicPackage(pkg: String): Boolean {
+            return !isRadioPackage(pkg) && (
+                pkg.contains("bt", ignoreCase = true) ||
+                    pkg.contains("bluetooth", ignoreCase = true) ||
+                    pkg.contains("a2dp", ignoreCase = true) ||
+                    pkg.contains("gocsdk", ignoreCase = true)
+            )
+        }
+
         fun setStateListener(cb: ((LiveMediaState) -> Unit)?) {
             listener = cb
             cb?.invoke(currentState)
+        }
+
+        /**
+         * Attempts to switch between NavRadio+ and Bluetooth Music completely in the background
+         * using active MediaSession controllers. Returns true if the target source already had
+         * an active session and was resumed silently without opening any UI.
+         */
+        fun switchSourceInBackground(context: Context, toRadio: Boolean): Boolean {
+            instance?.refreshActiveSessions()
+            val controllers = allControllers
+            if (controllers.isEmpty()) return false
+
+            // Pause any currently playing session from the opposite source
+            controllers.forEach { ctrl ->
+                val pkg = ctrl.packageName ?: ""
+                if (isRadioPackage(pkg) != toRadio &&
+                    ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
+                ) {
+                    try {
+                        ctrl.transportControls.pause()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            val target = if (toRadio) {
+                controllers.firstOrNull { isRadioPackage(it.packageName ?: "") }
+            } else {
+                controllers.firstOrNull { isBtMusicPackage(it.packageName ?: "") }
+                    ?: controllers.firstOrNull { !isRadioPackage(it.packageName ?: "") }
+            }
+
+            if (target != null) {
+                activeController = target
+                try {
+                    target.transportControls.play()
+                } catch (_: Exception) {
+                }
+                instance?.publishFromController(target)
+                return true
+            }
+            return false
         }
 
         fun sendMediaAction(context: Context, keyCode: Int) {
@@ -1499,6 +1554,8 @@ class MediaMonitorService : NotificationListenerService() {
                         if (currentState.isPlaying) controller.transportControls.pause()
                         else controller.transportControls.play()
                     }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> controller.transportControls.play()
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> controller.transportControls.pause()
                     KeyEvent.KEYCODE_MEDIA_NEXT -> controller.transportControls.skipToNext()
                     KeyEvent.KEYCODE_MEDIA_PREVIOUS -> controller.transportControls.skipToPrevious()
                 }
@@ -1520,6 +1577,7 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        instance = this
         sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         val component = ComponentName(this, MediaMonitorService::class.java)
         try {
@@ -1532,8 +1590,22 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (instance === this) instance = null
+        allControllers = emptyList()
         clearTrackedCallbacks()
         sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+    }
+
+    private fun refreshActiveSessions() {
+        val mgr = sessionManager ?: return
+        val component = ComponentName(this, MediaMonitorService::class.java)
+        try {
+            val controllers = mgr.getActiveSessions(component)
+            if (controllers != null) {
+                allControllers = controllers
+            }
+        } catch (_: SecurityException) {
+        }
     }
 
     private fun clearTrackedCallbacks() {
@@ -1548,6 +1620,7 @@ class MediaMonitorService : NotificationListenerService() {
 
     private fun attachAllControllers(controllers: List<MediaController>?) {
         clearTrackedCallbacks()
+        allControllers = controllers ?: emptyList()
         if (controllers.isNullOrEmpty()) return
 
         // Listen to every active session (NavRadio+ AND Bluetooth Music) so whichever starts
@@ -1957,6 +2030,8 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -2143,6 +2218,8 @@ ${kotlinThemePresets}
     private var isCoMapsPipActive = false
     private var btAclConnectedCount = 0
     private var showingRadioSource = false
+    private val bgSwitchHandler = Handler(Looper.getMainLooper())
+    private var pendingReturnHomeRunnable: Runnable? = null
 
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -2357,6 +2434,7 @@ ${kotlinThemePresets}
 
     override fun onResume() {
         super.onResume()
+        cancelPendingReturnHome()
         mapView.onResume()
         mediaVisualizer.onHostResume()
         refreshBluetoothStatus()
@@ -2370,8 +2448,38 @@ ${kotlinThemePresets}
     }
 
     override fun onDestroy() {
+        cancelPendingReturnHome()
         mediaVisualizer.onHostPause()
         super.onDestroy()
+    }
+
+    private fun cancelPendingReturnHome() {
+        pendingReturnHomeRunnable?.let { bgSwitchHandler.removeCallbacks(it) }
+        pendingReturnHomeRunnable = null
+    }
+
+    private fun scheduleReturnHomeAfterBackgroundSwitch(delayMs: Long = 650L) {
+        cancelPendingReturnHome()
+        val runnable = Runnable {
+            pendingReturnHomeRunnable = null
+            try {
+                val homeIntent = Intent(this, MainActivity::class.java).apply {
+                    action = Intent.ACTION_MAIN
+                    addCategory(Intent.CATEGORY_HOME)
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                }
+                startActivity(homeIntent)
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            } catch (_: Exception) {
+            }
+        }
+        pendingReturnHomeRunnable = runnable
+        bgSwitchHandler.postDelayed(runnable, delayMs)
     }
 
     private fun refreshBluetoothStatus() {
@@ -3416,17 +3524,29 @@ ${kotlinThemePresets}
         return activities.firstOrNull { it.activityInfo.packageName in btMusicPkgs }
     }
 
-    private fun launchBtMusicPlayer() {
+    private fun launchBtMusicPlayer(keepInBackground: Boolean = false) {
         val btMusic = findBtMusicActivity()
         if (btMusic != null) {
-            launchComponent(btMusic.activityInfo.packageName, btMusic.activityInfo.name)
+            launchComponent(
+                btMusic.activityInfo.packageName,
+                btMusic.activityInfo.name,
+                keepInBackground = keepInBackground
+            )
+            if (keepInBackground) {
+                bgSwitchHandler.postDelayed({
+                    MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY)
+                }, 420L)
+            }
             return
         }
-        // Fallback: try starting A2DP playback via media key if no dedicated BT Music activity exists
-        MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        // Fallback: start A2DP playback directly in the background via media key
+        MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY)
     }
 
-    private fun launchComponent(pkg: String, cls: String) {
+    private fun launchComponent(pkg: String, cls: String, keepInBackground: Boolean = false) {
+        if (!keepInBackground) {
+            cancelPendingReturnHome()
+        }
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             component = ComponentName(pkg, cls)
@@ -3434,14 +3554,22 @@ ${kotlinThemePresets}
         }
         try {
             startActivity(intent)
+            if (keepInBackground) {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+                scheduleReturnHomeAfterBackgroundSwitch(650L)
+            }
         } catch (_: Exception) {
-            launchPackage(pkg)
+            launchPackage(pkg, keepInBackground = keepInBackground)
         }
     }
 
-    private fun launchPackage(target: String) {
+    private fun launchPackage(target: String, keepInBackground: Boolean = false) {
+        if (!keepInBackground) {
+            cancelPendingReturnHome()
+        }
         if (target == BT_MUSIC_SENTINEL) {
-            launchBtMusicPlayer()
+            launchBtMusicPlayer(keepInBackground = keepInBackground)
             return
         }
         if (target == LAUNCHER_SETTINGS_SENTINEL) {
@@ -3450,13 +3578,18 @@ ${kotlinThemePresets}
         }
         if (target.contains('/')) {
             val parts = target.split('/', limit = 2)
-            launchComponent(parts[0], parts[1])
+            launchComponent(parts[0], parts[1], keepInBackground = keepInBackground)
             return
         }
         val intent = packageManager.getLaunchIntentForPackage(target) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             startActivity(intent)
+            if (keepInBackground) {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+                scheduleReturnHomeAfterBackgroundSwitch(650L)
+            }
         } catch (_: Exception) {
         }
     }
@@ -3611,10 +3744,18 @@ ${kotlinThemePresets}
             if (toRadio) R.drawable.ic_dock_radio else R.drawable.ic_dock_bluetooth
         )
         mediaVisualizer.setPlaying(true)
+
+        // 1. Silent background switch if the target source already has an active MediaSession
+        if (MediaMonitorService.switchSourceInBackground(this, toRadio)) {
+            return
+        }
+
+        // 2. Cold-start wake-up: start the source to switch the UIS8581A/HCN MCU audio channel
+        //    and immediately return the launcher to the foreground while audio stays in background
         if (toRadio) {
-            launchPackage("${cfg.radioPackage}")
+            launchPackage("${cfg.radioPackage}", keepInBackground = true)
         } else {
-            launchBtMusicPlayer()
+            launchBtMusicPlayer(keepInBackground = true)
         }
     }
 
