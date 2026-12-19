@@ -32,7 +32,7 @@ This launcher is a standard Android Home Launcher APK and also works on most oth
 ## Key Features
 
 - **Two Home Layouts:** Switch between **Classic** (Speed left, Clock + BT center, Media right) and **Center Speed** (Clock + BT left, Speed center, Media right) inside **Launcher Settings**.
-- **Speedometer & Navigation Card:** Live GPS speed (`km/h` or `mph`), selectable **Generic Car** or **Fusion** graphic, plus an in-card live map and CoMaps launch modes.
+- **Speedometer & Navigation Card:** Live GPS speed (`km/h` or `mph`), selectable **Car**, **Truck**, **SUV**, or **Fusion** graphic, plus an in-card live map and CoMaps launch modes.
 - **Shared Media Card (NavRadio+ & BT Music):** Displays live track/station metadata, album art, and an interactive audio visualizer. Swipe left/right (or tap the source badge) to switch between NavRadio+ and Bluetooth Music in the background without leaving the home screen.
 - **7-Icon Customizable Bottom Dock:** Includes **49 Material Icons** for popular apps (CoMaps, NavRadio+, ZLINK, Spotify, YouTube, YouTube Music, Google Maps, Waze, Poweramp, Netflix, Chrome, Play Store, and more).
 - **Launcher Options in App Drawer:** Open **Launcher Options** from the App Drawer (or long-press it to pin it to the bottom bar) to change units, layouts, color themes, car graphic, dock icons, and check for updates.

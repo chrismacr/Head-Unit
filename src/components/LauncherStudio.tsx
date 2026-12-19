@@ -43,6 +43,8 @@ import {
 } from '../utils/androidLauncherGenerator';
 import { buildZipBlob, ZipFileEntry } from '../utils/zipBuilder';
 import genericCarRoadImg from '../assets/images/generic_car_highway_1797456057889.jpg';
+import genericTruckRoadImg from '../assets/images/generic_truck_highway_1797693976006.jpg';
+import genericSuvRoadImg from '../assets/images/generic_suv_highway_1797693977202.jpg';
 import fusionCarRoadImg from '../assets/images/ford_fusion_2008_highway_1797364889512.jpg';
 import icLauncherPng from '../assets/images/ic_launcher.png';
 
@@ -395,6 +397,14 @@ export default function LauncherStudio({
       {
         src: genericCarRoadImg,
         path: 'app/src/main/res/drawable-nodpi/bg_car_generic_road.jpg',
+      },
+      {
+        src: genericTruckRoadImg,
+        path: 'app/src/main/res/drawable-nodpi/bg_car_truck_road.jpg',
+      },
+      {
+        src: genericSuvRoadImg,
+        path: 'app/src/main/res/drawable-nodpi/bg_car_suv_road.jpg',
       },
       {
         src: fusionCarRoadImg,
@@ -794,16 +804,24 @@ export default function LauncherStudio({
             >
               {launcherCfg.leftCardMode === 'speedometer-road' ? (
                 <>
-                  {/* Highway Car Artwork (Generic Car or Fusion) */}
+                  {/* Highway Vehicle Artwork (Car, Truck, SUV, or Fusion) */}
                   <img
                     src={
                       launcherCfg.carGraphic === 'fusion'
                         ? fusionCarRoadImg
+                        : launcherCfg.carGraphic === 'truck'
+                        ? genericTruckRoadImg
+                        : launcherCfg.carGraphic === 'suv'
+                        ? genericSuvRoadImg
                         : genericCarRoadImg
                     }
                     alt={
                       launcherCfg.carGraphic === 'fusion'
                         ? 'Fusion on neon blue highway'
+                        : launcherCfg.carGraphic === 'truck'
+                        ? 'Generic pickup truck on neon blue highway'
+                        : launcherCfg.carGraphic === 'suv'
+                        ? 'Generic SUV on neon blue highway'
                         : 'Generic car on neon blue highway'
                     }
                     referrerPolicy="no-referrer"
@@ -1234,8 +1252,8 @@ export default function LauncherStudio({
           {/* Interactive App Drawer Overlay inside 1280x720 Preview */}
           {simDrawerOpen && (
             <div
-              style={{ backgroundColor: `${palette.background}F0` }}
-              className="absolute inset-0 z-20 p-5 flex flex-col gap-3 backdrop-blur-md"
+              style={{ backgroundColor: palette.background }}
+              className="absolute inset-0 z-20 p-5 flex flex-col gap-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold font-display text-white">
@@ -1678,39 +1696,33 @@ export default function LauncherStudio({
                     <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                       CAR GRAPHIC
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLauncherCfg((prev) => ({
-                            ...prev,
-                            carGraphic: 'generic',
-                          }))
-                        }
-                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
-                          launcherCfg.carGraphic !== 'fusion'
-                            ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/90 hover:bg-white/20'
-                        }`}
-                      >
-                        Generic Car
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLauncherCfg((prev) => ({
-                            ...prev,
-                            carGraphic: 'fusion',
-                          }))
-                        }
-                        className={`py-2 px-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
-                          launcherCfg.carGraphic === 'fusion'
-                            ? 'bg-white text-indigo-950'
-                            : 'bg-white/10 text-white/90 hover:bg-white/20'
-                        }`}
-                      >
-                        Fusion
-                      </button>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'generic', label: 'Car' },
+                          { id: 'truck', label: 'Truck' },
+                          { id: 'suv', label: 'SUV' },
+                          { id: 'fusion', label: 'Fusion' },
+                        ] as const
+                      ).map((car) => (
+                        <button
+                          key={car.id}
+                          type="button"
+                          onClick={() =>
+                            setLauncherCfg((prev) => ({
+                              ...prev,
+                              carGraphic: car.id,
+                            }))
+                          }
+                          className={`py-2 px-1.5 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
+                            (launcherCfg.carGraphic || 'generic') === car.id
+                              ? 'bg-white text-indigo-950'
+                              : 'bg-white/10 text-white/90 hover:bg-white/20'
+                          }`}
+                        >
+                          {car.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -2220,10 +2232,12 @@ export default function LauncherStudio({
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Car Graphic
               </label>
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
                 {(
                   [
-                    { id: 'generic', label: 'Generic Car' },
+                    { id: 'generic', label: 'Car' },
+                    { id: 'truck', label: 'Truck' },
+                    { id: 'suv', label: 'SUV' },
                     { id: 'fusion', label: 'Fusion' },
                   ] as const
                 ).map((car) => (

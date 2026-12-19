@@ -21,7 +21,11 @@ const leftCardMode: LeftCardMode =
     ? 'comaps-map'
     : 'speedometer-road';
 const carGraphic: CarGraphic =
-  process.env.LAUNCHER_CAR_GRAPHIC === 'fusion' ? 'fusion' : 'generic';
+  process.env.LAUNCHER_CAR_GRAPHIC === 'fusion' ||
+  process.env.LAUNCHER_CAR_GRAPHIC === 'truck' ||
+  process.env.LAUNCHER_CAR_GRAPHIC === 'suv'
+    ? process.env.LAUNCHER_CAR_GRAPHIC
+    : 'generic';
 const comapsPackage: CoMapsPackage =
   process.env.LAUNCHER_COMAPS_PKG === 'app.comaps.fdroid'
     ? 'app.comaps.fdroid'
@@ -82,6 +86,28 @@ const carArtworks = [
   {
     src: path.resolve(
       process.cwd(),
+      'src/assets/images/generic_truck_highway_1797693976006.jpg'
+    ),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/bg_car_truck_road.jpg'
+    ),
+    label: 'generic truck artwork',
+  },
+  {
+    src: path.resolve(
+      process.cwd(),
+      'src/assets/images/generic_suv_highway_1797693977202.jpg'
+    ),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/bg_car_suv_road.jpg'
+    ),
+    label: 'generic SUV artwork',
+  },
+  {
+    src: path.resolve(
+      process.cwd(),
       'src/assets/images/ford_fusion_2008_highway_1797364889512.jpg'
     ),
     dst: path.join(
@@ -116,6 +142,6 @@ if (fs.existsSync(keystoreSrc)) {
 }
 
 console.log(
-  `Exported ${files.length + 4} Android launcher files to ${outDir} (${config.speedUnit}, ${config.leftCardMode}, ${config.carGraphic})`
+  `Exported ${files.length + carArtworks.length + 2} Android launcher files to ${outDir} (${config.speedUnit}, ${config.leftCardMode}, ${config.carGraphic})`
 );
 

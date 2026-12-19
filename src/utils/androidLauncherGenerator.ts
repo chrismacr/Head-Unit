@@ -16,7 +16,7 @@ export type RadioPackage =
   | 'com.navimods.radio.basic'
   | 'com.hcn.autoradio';
 export type LeftCardMode = 'speedometer-road' | 'comaps-map';
-export type CarGraphic = 'generic' | 'fusion';
+export type CarGraphic = 'generic' | 'truck' | 'suv' | 'fusion';
 export type HomeLayout = 'classic' | 'center-speed';
 export type MiddleCardMode = 'bt-status' | 'navradio-widget';
 
@@ -1240,6 +1240,10 @@ ${queryPackages.map((p) => `        <package android:name="${p}" />`).join('\n')
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -2341,7 +2345,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val BT_MUSIC_SENTINEL = "__BT_MUSIC__"
         private const val COMAPS_PRIMARY_PKG = "${cfg.comapsPackage}"
         private const val DEFAULT_THEME_ID = "${cfg.themeId}"
-        private const val DEFAULT_CAR_GRAPHIC = "${cfg.carGraphic === 'fusion' ? 'fusion' : 'generic'}"
+        private const val DEFAULT_CAR_GRAPHIC = "${
+            cfg.carGraphic === 'fusion' || cfg.carGraphic === 'truck' || cfg.carGraphic === 'suv'
+              ? cfg.carGraphic
+              : 'generic'
+          }"
         private const val DEFAULT_HOME_LAYOUT = "${cfg.homeLayout === 'center-speed' ? 'center_speed' : 'classic'}"
         private const val USE_MPH = ${cfg.speedUnit === 'MPH' ? 'true' : 'false'}
         private const val DEFAULT_SHOW_MAP = ${cfg.leftCardMode === 'comaps-map' ? 'true' : 'false'}
@@ -2403,6 +2411,8 @@ ${kotlinThemePresets}
     private lateinit var btnLeftCarSpeed: TextView
     private lateinit var btnLeftComaps: TextView
     private lateinit var btnCarGeneric: TextView
+    private lateinit var btnCarTruck: TextView
+    private lateinit var btnCarSuv: TextView
     private lateinit var btnCarFusion: TextView
     private lateinit var themeButtons: List<LinearLayout>
     private lateinit var themeDots: List<View>
@@ -2436,6 +2446,13 @@ ${kotlinThemePresets}
     private var showingRadioSource = false
     private val bgSwitchHandler = Handler(Looper.getMainLooper())
     private var pendingReturnHomeRunnable: Runnable? = null
+    private val drawerApps = mutableListOf<ResolveInfo>()
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshAppDrawerApps()
+        }
+    }
 
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -2510,6 +2527,8 @@ ${kotlinThemePresets}
         btnLeftCarSpeed = findViewById(R.id.btnLeftCarSpeed)
         btnLeftComaps = findViewById(R.id.btnLeftComaps)
         btnCarGeneric = findViewById(R.id.btnCarGeneric)
+        btnCarTruck = findViewById(R.id.btnCarTruck)
+        btnCarSuv = findViewById(R.id.btnCarSuv)
         btnCarFusion = findViewById(R.id.btnCarFusion)
         themeButtons = listOf(
             findViewById(R.id.btnTheme0),
@@ -2594,6 +2613,17 @@ ${kotlinThemePresets}
         setupMediaControls()
         setupCustomizableDock()
         setupAppDrawer()
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        try {
+            registerReceiver(packageReceiver, pkgFilter)
+        } catch (_: Exception) {
+        }
         setupLauncherSettingsOverlay()
         setupMaterialIconPickerOverlay()
         requestGpsIfNeeded()
@@ -2655,6 +2685,9 @@ ${kotlinThemePresets}
         mediaVisualizer.onHostResume()
         refreshBluetoothStatus()
         refreshPipHintUi()
+        if (appDrawerOverlay.visibility == View.VISIBLE) {
+            refreshAppDrawerApps()
+        }
     }
 
     override fun onPause() {
@@ -2665,6 +2698,7 @@ ${kotlinThemePresets}
 
     override fun onDestroy() {
         cancelPendingReturnHome()
+        try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
         mediaVisualizer.onHostPause()
         super.onDestroy()
     }
@@ -2942,6 +2976,20 @@ ${kotlinThemePresets}
             syncSettingsOverlayUi()
         }
 
+        btnCarTruck.setOnClickListener {
+            carGraphic = "truck"
+            prefs.edit().putString(KEY_CAR_GRAPHIC, "truck").apply()
+            applyCarGraphic()
+            syncSettingsOverlayUi()
+        }
+
+        btnCarSuv.setOnClickListener {
+            carGraphic = "suv"
+            prefs.edit().putString(KEY_CAR_GRAPHIC, "suv").apply()
+            applyCarGraphic()
+            syncSettingsOverlayUi()
+        }
+
         btnCarFusion.setOnClickListener {
             carGraphic = "fusion"
             prefs.edit().putString(KEY_CAR_GRAPHIC, "fusion").apply()
@@ -3034,7 +3082,12 @@ ${kotlinThemePresets}
 
     private fun applyCarGraphic() {
         imgCarRoad.setImageResource(
-            if (carGraphic == "fusion") R.drawable.bg_car_fusion_road else R.drawable.bg_car_generic_road
+            when (carGraphic) {
+                "fusion" -> R.drawable.bg_car_fusion_road
+                "truck" -> R.drawable.bg_car_truck_road
+                "suv" -> R.drawable.bg_car_suv_road
+                else -> R.drawable.bg_car_generic_road
+            }
         )
     }
 
@@ -3084,7 +3137,9 @@ ${kotlinThemePresets}
         stylePillButton(btnLayoutCenterSpeed, homeLayout == LAYOUT_CENTER_SPEED)
         stylePillButton(btnLeftCarSpeed, !showMapCard)
         stylePillButton(btnLeftComaps, showMapCard)
-        stylePillButton(btnCarGeneric, carGraphic != "fusion")
+        stylePillButton(btnCarGeneric, carGraphic != "fusion" && carGraphic != "truck" && carGraphic != "suv")
+        stylePillButton(btnCarTruck, carGraphic == "truck")
+        stylePillButton(btnCarSuv, carGraphic == "suv")
         stylePillButton(btnCarFusion, carGraphic == "fusion")
 
         themePresets.forEachIndexed { idx, preset ->
@@ -3214,7 +3269,7 @@ ${kotlinThemePresets}
         val overlayBg = withHexAlpha("F4", preset.background)
         launcherSettingsOverlay.setBackgroundColor(overlayBg)
         materialIconPickerOverlay.setBackgroundColor(overlayBg)
-        appDrawerOverlay.setBackgroundColor(withHexAlpha("EB", preset.background))
+        appDrawerOverlay.setBackgroundColor(Color.parseColor(preset.background))
 
         val makeSettingsCard = {
             GradientDrawable().apply {
@@ -3546,8 +3601,12 @@ ${kotlinThemePresets}
                     ?: fallback.packageName
                 when {
                     currentPkg == DRAWER_SENTINEL -> {
-                        appDrawerOverlay.visibility =
-                            if (appDrawerOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                        if (appDrawerOverlay.visibility == View.VISIBLE) {
+                            appDrawerOverlay.visibility = View.GONE
+                        } else {
+                            refreshAppDrawerApps()
+                            appDrawerOverlay.visibility = View.VISIBLE
+                        }
                     }
                     currentPkg == LAUNCHER_SETTINGS_SENTINEL -> showLauncherSettingsDialog()
                     currentPkg == BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
@@ -3674,9 +3733,7 @@ ${kotlinThemePresets}
         includeDrawer: Boolean = false,
         onSelected: (String) -> Unit
     ) {
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val installed = packageManager.queryIntentActivities(mainIntent, 0)
-            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        val installed = queryLaunchableApps()
 
         val labels = mutableListOf<String>()
         val targets = mutableListOf<String>()
@@ -4116,14 +4173,54 @@ ${kotlinThemePresets}
             .show()
     }
 
+    private fun queryLaunchableApps(): List<ResolveInfo> {
+        val seen = LinkedHashSet<String>()
+        val combined = mutableListOf<ResolveInfo>()
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PackageManager.MATCH_ALL else 0
+        val launcherResults = try {
+            packageManager.queryIntentActivities(launcherIntent, flags)
+        } catch (_: Exception) {
+            packageManager.queryIntentActivities(launcherIntent, 0)
+        }
+        for (ri in launcherResults) {
+            val key = "\${ri.activityInfo.packageName}/\${ri.activityInfo.name}"
+            if (seen.add(key)) {
+                combined.add(ri)
+            }
+        }
+
+        val leanbackIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        val leanbackResults = try {
+            packageManager.queryIntentActivities(leanbackIntent, flags)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        for (ri in leanbackResults) {
+            val key = "\${ri.activityInfo.packageName}/\${ri.activityInfo.name}"
+            if (seen.add(key)) {
+                combined.add(ri)
+            }
+        }
+
+        combined.sortBy { it.loadLabel(packageManager).toString().lowercase() }
+        return combined
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun refreshAppDrawerApps() {
+        val fresh = queryLaunchableApps()
+        drawerApps.clear()
+        drawerApps.addAll(fresh)
+        appDrawerRecycler.adapter?.notifyDataSetChanged()
+    }
+
     private fun setupAppDrawer() {
         findViewById<Button>(R.id.btnCloseDrawer).setOnClickListener {
             appDrawerOverlay.visibility = View.GONE
         }
         appDrawerRecycler.layoutManager = GridLayoutManager(this, 6)
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(mainIntent, 0)
-            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
 
         appDrawerRecycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -4154,7 +4251,7 @@ ${kotlinThemePresets}
             }
 
             // Position 0 is built-in Launcher Options; positions 1..N are installed apps
-            override fun getItemCount() = apps.size + 1
+            override fun getItemCount() = drawerApps.size + 1
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                 val icon = holder.itemView.findViewById<ImageView>(android.R.id.icon)
@@ -4172,7 +4269,7 @@ ${kotlinThemePresets}
                     }
                     return
                 }
-                val info = apps[position - 1]
+                val info = drawerApps[position - 1]
                 val appLabel = info.loadLabel(packageManager).toString()
                 icon.setImageDrawable(info.loadIcon(packageManager))
                 label.text = appLabel
@@ -4189,6 +4286,7 @@ ${kotlinThemePresets}
                 }
             }
         }
+        refreshAppDrawerApps()
     }
 
     @SuppressLint("MissingPermission")
@@ -4297,7 +4395,7 @@ ${kotlinThemePresets}
     )
     .join('\n\n');
 
-  const overlayBgHex = `#EB${palette.background.replace('#', '')}`;
+  const overlayBgHex = `#FF${palette.background.replace('#', '')}`;
   const settingsOverlayBgHex = `#F4${palette.background.replace('#', '')}`;
   const cardAlphaHex = `#4D${palette.cardBg.replace('#', '')}`;
   const settingsCardAlphaHex = `#70${palette.cardBg.replace('#', '')}`;
@@ -4356,7 +4454,15 @@ ${kotlinThemePresets}
                     android:layout_height="match_parent"
                     android:contentDescription="Highway Car View"
                     android:scaleType="centerCrop"
-                    android:src="@drawable/${cfg.carGraphic === 'fusion' ? 'bg_car_fusion_road' : 'bg_car_generic_road'}" />
+                    android:src="@drawable/${
+                        cfg.carGraphic === 'fusion'
+                          ? 'bg_car_fusion_road'
+                          : cfg.carGraphic === 'truck'
+                          ? 'bg_car_truck_road'
+                          : cfg.carGraphic === 'suv'
+                          ? 'bg_car_suv_road'
+                          : 'bg_car_generic_road'
+                      }" />
 
                 <org.osmdroid.views.MapView
                     android:id="@+id/osmMapView"
@@ -4801,13 +4907,14 @@ ${dockButtonsXml}
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Full-Screen App Drawer Overlay -->
+    <!-- Full-Screen Solid App Drawer Overlay -->
     <LinearLayout
         android:id="@+id/appDrawerOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="${overlayBgHex}"
         android:clickable="true"
+        android:elevation="16dp"
         android:focusable="true"
         android:orientation="vertical"
         android:padding="20dp"
@@ -5090,15 +5197,45 @@ ${dockButtonsXml}
                         android:id="@+id/btnCarGeneric"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginEnd="8dp"
+                        android:layout_marginEnd="6dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_pill_inactive"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
-                        android:text="Generic Car"
+                        android:text="Car"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCarTruck"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Truck"
+                        android:textColor="#FFFFFF"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCarSuv"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="SUV"
+                        android:textColor="#FFFFFF"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -5112,7 +5249,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Fusion"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 

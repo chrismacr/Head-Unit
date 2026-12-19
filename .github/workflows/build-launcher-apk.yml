@@ -29,6 +29,8 @@ on:
         type: choice
         options:
           - generic
+          - truck
+          - suv
           - fusion
         default: generic
       create_release:
