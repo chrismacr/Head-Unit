@@ -2232,6 +2232,7 @@ import android.app.AlertDialog
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -2335,6 +2336,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_GITHUB_REPO = "launcher_github_repo"
         private const val KEY_PENDING_UPDATE_VERSION = "launcher_pending_update_version"
         private const val KEY_AUDIO_PERM_ASKED = "launcher_audio_perm_asked"
+        private const val KEY_BT_PERM_ASKED = "launcher_bt_perm_asked"
         private const val KEY_NAV_LAUNCH_MODE = "launcher_nav_launch_mode"
         private const val NAV_MODE_IN_CARD = "in_card"
         private const val NAV_MODE_FULLSCREEN = "fullscreen"
@@ -2393,6 +2395,7 @@ ${kotlinThemePresets}
     private lateinit var txtWeekday: TextView
     private var imgBtStatusIcon: ImageView? = null
     private var txtBtStatusTitle: TextView? = null
+    private var txtBtStatusSubtitle: TextView? = null
     private lateinit var txtMediaSourceBadge: TextView
     private lateinit var imgMediaSourceIcon: ImageView
     private lateinit var txtTrackTitle: TextView
@@ -2442,7 +2445,9 @@ ${kotlinThemePresets}
     private var currentThemeId = DEFAULT_THEME_ID
     private var selectedIconPickerSlot = 0
     private var isCoMapsPipActive = false
-    private var btAclConnectedCount = 0
+    private val btConnectedDevices = LinkedHashMap<String, String>()
+    private var btProxyDeviceName: String? = null
+    private var btProxyQueryPending = false
     private var showingRadioSource = false
     private val bgSwitchHandler = Handler(Looper.getMainLooper())
     private var pendingReturnHomeRunnable: Runnable? = null
@@ -2462,15 +2467,61 @@ ${kotlinThemePresets}
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            @Suppress("DEPRECATION")
+            val device = intent?.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+            val addr = device?.address
+            val devName = readBluetoothDeviceName(device)
             when (intent?.action) {
-                BluetoothDevice.ACTION_ACL_CONNECTED -> btAclConnectedCount++
+                BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                    if (addr != null) {
+                        btConnectedDevices[addr] = devName ?: btConnectedDevices[addr].orEmpty()
+                    }
+                }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    btAclConnectedCount = (btAclConnectedCount - 1).coerceAtLeast(0)
+                    if (addr != null) {
+                        val removedName = btConnectedDevices.remove(addr)
+                        if (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName)) {
+                            btProxyDeviceName = null
+                        }
+                    }
+                }
+                BluetoothDevice.ACTION_NAME_CHANGED,
+                "android.bluetooth.device.action.ALIAS_CHANGED" -> {
+                    if (addr != null && !devName.isNullOrEmpty() && btConnectedDevices.containsKey(addr)) {
+                        btConnectedDevices[addr] = devName
+                    }
+                }
+                BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_CONNECTION_STATE, -1)
+                    if (state == BluetoothAdapter.STATE_CONNECTED && addr != null) {
+                        btConnectedDevices[addr] = devName ?: btConnectedDevices[addr].orEmpty()
+                    } else if (state == BluetoothAdapter.STATE_DISCONNECTED && addr != null) {
+                        val removedName = btConnectedDevices.remove(addr)
+                        if (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName)) {
+                            btProxyDeviceName = null
+                        }
+                    }
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF)
                     if (state != BluetoothAdapter.STATE_ON) {
-                        btAclConnectedCount = 0
+                        btConnectedDevices.clear()
+                        btProxyDeviceName = null
+                    }
+                }
+                "android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED",
+                "android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED",
+                "android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED",
+                "android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED",
+                "android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED" -> {
+                    val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+                    if (state == BluetoothProfile.STATE_CONNECTED && addr != null) {
+                        btConnectedDevices[addr] = devName ?: btConnectedDevices[addr].orEmpty()
+                    } else if (state == BluetoothProfile.STATE_DISCONNECTED && addr != null) {
+                        val removedName = btConnectedDevices.remove(addr)
+                        if (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName)) {
+                            btProxyDeviceName = null
+                        }
                     }
                 }
             }
@@ -2509,6 +2560,7 @@ ${kotlinThemePresets}
         txtWeekday = findViewById(R.id.txtClockWeekday)
         imgBtStatusIcon = findViewById(R.id.imgBtStatusIcon)
         txtBtStatusTitle = findViewById(R.id.txtBtStatusTitle)
+        txtBtStatusSubtitle = findViewById(R.id.txtBtStatusSubtitle)
         txtMediaSourceBadge = findViewById(R.id.txtMediaSourceBadge)
         imgMediaSourceIcon = findViewById(R.id.imgMediaSourceIcon)
         txtTrackTitle = findViewById(R.id.txtTrackTitle)
@@ -2624,6 +2676,23 @@ ${kotlinThemePresets}
             registerReceiver(packageReceiver, pkgFilter)
         } catch (_: Exception) {
         }
+        val btFilter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_NAME_CHANGED)
+            addAction("android.bluetooth.device.action.ALIAS_CHANGED")
+            addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED")
+            addAction("android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED")
+        }
+        try {
+            registerReceiver(btReceiver, btFilter)
+        } catch (_: Exception) {
+        }
         setupLauncherSettingsOverlay()
         setupMaterialIconPickerOverlay()
         requestGpsIfNeeded()
@@ -2653,20 +2722,6 @@ ${kotlinThemePresets}
         super.onStart()
         appWidgetHost.startListening()
         registerReceiver(clockReceiver, IntentFilter(Intent.ACTION_TIME_TICK))
-        val btFilter = IntentFilter().apply {
-            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
-            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
-            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED")
-            addAction("android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED")
-            addAction("android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED")
-            addAction("android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED")
-        }
-        try {
-            registerReceiver(btReceiver, btFilter)
-        } catch (_: Exception) {
-        }
         updateClockAndDate()
         refreshBluetoothStatus()
     }
@@ -2675,7 +2730,6 @@ ${kotlinThemePresets}
         super.onStop()
         appWidgetHost.stopListening()
         try { unregisterReceiver(clockReceiver) } catch (_: Exception) {}
-        try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
     }
 
     override fun onResume() {
@@ -2699,6 +2753,7 @@ ${kotlinThemePresets}
     override fun onDestroy() {
         cancelPendingReturnHome()
         try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
         mediaVisualizer.onHostPause()
         super.onDestroy()
     }
@@ -2732,6 +2787,176 @@ ${kotlinThemePresets}
         bgSwitchHandler.postDelayed(runnable, delayMs)
     }
 
+    @SuppressLint("MissingPermission")
+    private fun readBluetoothDeviceName(device: BluetoothDevice?): String? {
+        if (device == null) return null
+        return try {
+            val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                device.alias?.trim()
+            } else {
+                null
+            }
+            val raw = if (!alias.isNullOrEmpty()) alias else device.name?.trim()
+            raw?.takeIf { it.isNotEmpty() }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun isPhoneBluetoothDevice(device: BluetoothDevice): Boolean {
+        return try {
+            device.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.PHONE
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun readHeadUnitMcuBtName(): String? {
+        val ignored = setOf("", "null", "none", "unknown", "disconnected", "0", "false", "n/a")
+        val settingKeys = arrayOf(
+            "bt_connect_device_name",
+            "bt_connected_device_name",
+            "bt_device_name",
+            "hcn_bt_connect_name",
+            "hcn_bt_name",
+            "bluetooth_connected_name",
+            "car_bt_name",
+            "syu_bt_phone_name"
+        )
+        for (key in settingKeys) {
+            val v = try {
+                Settings.System.getString(contentResolver, key)
+                    ?: Settings.Global.getString(contentResolver, key)
+            } catch (_: Throwable) {
+                null
+            }?.trim()
+            if (!v.isNullOrEmpty() && v.lowercase() !in ignored) {
+                return v
+            }
+        }
+        val propKeys = arrayOf(
+            "sys.bt.connect.name",
+            "persist.bt.connect.name",
+            "sys.hcn.bt.name",
+            "persist.sys.bt.connect_name",
+            "sys.fyt.bt.name"
+        )
+        try {
+            val spClass = Class.forName("android.os.SystemProperties")
+            val getMethod = spClass.getMethod("get", String::class.java, String::class.java)
+            for (key in propKeys) {
+                val v = (getMethod.invoke(null, key, "") as? String)?.trim()
+                if (!v.isNullOrEmpty() && v.lowercase() !in ignored) {
+                    return v
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return null
+    }
+
+    private fun isHeadUnitMcuBtConnected(): Boolean {
+        val stateKeys = arrayOf("bt_connect_state", "hcn_bt_connected", "bluetooth_connect_state")
+        for (key in stateKeys) {
+            try {
+                if (Settings.System.getInt(contentResolver, key, 0) > 0 ||
+                    Settings.Global.getInt(contentResolver, key, 0) > 0
+                ) {
+                    return true
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return false
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun queryConnectedBluetoothProxies(adapter: BluetoothAdapter) {
+        if (btProxyQueryPending) return
+        btProxyQueryPending = true
+        val profiles = intArrayOf(
+            16, // HEADSET_CLIENT (automotive HFP hands-free)
+            11, // A2DP_SINK (automotive Bluetooth audio)
+            BluetoothProfile.HEADSET,
+            BluetoothProfile.A2DP
+        )
+        var remaining = profiles.size
+        for (profile in profiles) {
+            val listener = object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
+                    var foundPhone: String? = null
+                    var foundAny: String? = null
+                    try {
+                        for (dev in proxy.connectedDevices) {
+                            val name = readBluetoothDeviceName(dev)
+                            if (name != null) {
+                                btConnectedDevices[dev.address] = name
+                                if (isPhoneBluetoothDevice(dev) && foundPhone == null) {
+                                    foundPhone = name
+                                } else if (foundAny == null) {
+                                    foundAny = name
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        try {
+                            adapter.closeProfileProxy(p, proxy)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    val chosen = foundPhone ?: foundAny
+                    if (chosen != null) {
+                        btProxyDeviceName = chosen
+                        runOnUiThread { applyBtStatusUi(true, chosen) }
+                    }
+                    remaining--
+                    if (remaining <= 0) btProxyQueryPending = false
+                }
+
+                override fun onServiceDisconnected(p: Int) {
+                    remaining--
+                    if (remaining <= 0) btProxyQueryPending = false
+                }
+            }
+            val ok = try {
+                adapter.getProfileProxy(applicationContext, listener, profile)
+            } catch (_: Throwable) {
+                false
+            }
+            if (!ok) {
+                remaining--
+                if (remaining <= 0) btProxyQueryPending = false
+            }
+        }
+    }
+
+    private fun applyBtStatusUi(connected: Boolean, phoneName: String?) {
+        imgBtStatusIcon?.setImageResource(
+            if (connected) R.drawable.ic_bt_connected else R.drawable.ic_bt_disconnected
+        )
+        val cleanName = phoneName?.trim()?.takeIf { it.isNotEmpty() }
+        val displayTitle = when {
+            connected && cleanName != null -> cleanName
+            connected -> "BT Connected"
+            else -> "BT Disconnected"
+        }
+        txtBtStatusTitle?.text = displayTitle
+        txtBtStatusTitle?.textSize = when {
+            displayTitle.length > 18 -> 19f
+            displayTitle.length > 13 -> 22f
+            else -> 26f
+        }
+        txtBtStatusSubtitle?.text = when {
+            connected && cleanName != null -> "BT Connected"
+            else -> "Tap for Bluetooth"
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun refreshBluetoothStatus() {
         val mediaState = MediaMonitorService.currentState
         val btMediaActive = !mediaState.isRadio && (
@@ -2740,18 +2965,56 @@ ${kotlinThemePresets}
                 mediaState.sourcePackage.contains(".bt", ignoreCase = true)
             )
 
-        var connected = btMediaActive || btAclConnectedCount > 0
-        if (!connected) {
-            try {
-                @Suppress("DEPRECATION")
-                val adapter = BluetoothAdapter.getDefaultAdapter()
-                if (adapter != null && adapter.isEnabled) {
+        var connected = btMediaActive || btConnectedDevices.isNotEmpty()
+        var phoneName: String? = null
+        var fallbackDeviceName: String? = null
+
+        try {
+            @Suppress("DEPRECATION")
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+            if (adapter != null && adapter.isEnabled) {
+                // 1. Check bonded devices using hidden isConnected() (works even if phone connected before launcher started)
+                val bonded = try {
+                    adapter.bondedDevices.orEmpty()
+                } catch (_: Throwable) {
+                    emptySet()
+                }
+                for (dev in bonded) {
+                    val isDevConnected: Boolean? = try {
+                        dev.javaClass.getMethod("isConnected").invoke(dev) as? Boolean
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (isDevConnected == true) {
+                        connected = true
+                        val name = readBluetoothDeviceName(dev)
+                        if (name != null) {
+                            btConnectedDevices[dev.address] = name
+                            if (isPhoneBluetoothDevice(dev) && phoneName == null) {
+                                phoneName = name
+                            } else if (fallbackDeviceName == null) {
+                                fallbackDeviceName = name
+                            }
+                        }
+                    } else if (isDevConnected == false) {
+                        val removedName = btConnectedDevices.remove(dev.address)
+                        if (btProxyDeviceName != null && btProxyDeviceName == removedName) {
+                            btProxyDeviceName = null
+                        }
+                    }
+                }
+                if (btConnectedDevices.isEmpty() && phoneName == null && fallbackDeviceName == null) {
+                    connected = btMediaActive
+                }
+
+                // 2. Check profile connection states (HFP / A2DP / Automotive Sink & Client)
+                if (!connected || (phoneName == null && fallbackDeviceName == null)) {
                     val profiles = intArrayOf(
-                        BluetoothProfile.HEADSET,
-                        BluetoothProfile.A2DP,
+                        16, // HEADSET_CLIENT (HFP hands-free)
                         11, // A2DP_SINK (automotive head units)
                         12, // AVRCP_CONTROLLER
-                        16  // HEADSET_CLIENT (HFP hands-free)
+                        BluetoothProfile.HEADSET,
+                        BluetoothProfile.A2DP
                     )
                     for (profile in profiles) {
                         val state = try {
@@ -2765,15 +3028,32 @@ ${kotlinThemePresets}
                         }
                     }
                 }
-            } catch (_: SecurityException) {
-            } catch (_: Throwable) {
+
+                // 3. Query live profile proxies asynchronously if connected (or BT enabled) and name not yet known
+                if (phoneName == null && fallbackDeviceName == null) {
+                    queryConnectedBluetoothProxies(adapter)
+                }
+            } else {
+                btConnectedDevices.clear()
+                btProxyDeviceName = null
             }
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
         }
 
-        imgBtStatusIcon?.setImageResource(
-            if (connected) R.drawable.ic_bt_connected else R.drawable.ic_bt_disconnected
-        )
-        txtBtStatusTitle?.text = if (connected) "BT Connected" else "BT Disconnected"
+        // 4. Fall back to broadcast-tracked device names or cached proxy name
+        val broadcastName = btConnectedDevices.values.firstOrNull { it.isNotBlank() }
+        var resolvedName = phoneName ?: fallbackDeviceName ?: broadcastName ?: (if (connected) btProxyDeviceName else null)
+
+        // 5. Fallback for head units where the MCU Bluetooth chip manages pairing outside Android BluetoothAdapter
+        if (!connected && isHeadUnitMcuBtConnected()) {
+            connected = true
+        }
+        if (connected && resolvedName == null) {
+            resolvedName = readHeadUnitMcuBtName()
+        }
+
+        applyBtStatusUi(connected, resolvedName)
     }
 
     private fun updateClockAndDate() {
@@ -4304,6 +4584,14 @@ ${kotlinThemePresets}
             prefs.edit().putBoolean(KEY_AUDIO_PERM_ASKED, true).apply()
             toRequest.add(Manifest.permission.RECORD_AUDIO)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val hasBtConnect = ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!hasBtConnect && !prefs.getBoolean(KEY_BT_PERM_ASKED, false)) {
+                prefs.edit().putBoolean(KEY_BT_PERM_ASKED, true).apply()
+                toRequest.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }
         if (toRequest.isNotEmpty()) {
             ActivityCompat.requestPermissions(this, toRequest.toTypedArray(), REQ_LOCATION_PERM)
         }
@@ -4334,6 +4622,10 @@ ${kotlinThemePresets}
                         startGpsUpdates()
                     } else if (perm == Manifest.permission.RECORD_AUDIO) {
                         mediaVisualizer.onPermissionGranted()
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        perm == Manifest.permission.BLUETOOTH_CONNECT
+                    ) {
+                        refreshBluetoothStatus()
                     }
                 }
             }
@@ -4705,20 +4997,23 @@ ${kotlinThemePresets}
 
                                     <TextView
                                         android:id="@+id/txtBtStatusTitle"
-                                        android:layout_width="wrap_content"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
+                                        android:ellipsize="end"
                                         android:gravity="center"
                                         android:includeFontPadding="false"
-                                        android:maxLines="1"
+                                        android:maxLines="2"
                                         android:text="BT Disconnected"
                                         android:textColor="@color/launcher_text_primary"
                                         android:textSize="26sp"
                                         android:textStyle="bold" />
 
                                     <TextView
-                                        android:layout_width="wrap_content"
+                                        android:id="@+id/txtBtStatusSubtitle"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
                                         android:layout_marginTop="4dp"
+                                        android:ellipsize="end"
                                         android:gravity="center"
                                         android:includeFontPadding="false"
                                         android:maxLines="1"

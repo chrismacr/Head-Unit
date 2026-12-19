@@ -972,8 +972,14 @@ export default function LauncherStudio({
                         </svg>
                       )}
                     </div>
-                    <div className="text-lg sm:text-2xl font-bold text-white leading-tight text-center">
-                      {simBtConnectedDevice ? 'BT Connected' : 'BT Disconnected'}
+                    <div className="text-lg sm:text-2xl font-bold text-white leading-tight text-center line-clamp-2 max-w-full px-1">
+                      {simBtConnectedDevice ?? 'BT Disconnected'}
+                    </div>
+                    <div
+                      style={{ color: palette.textSecondary }}
+                      className="text-xs sm:text-sm font-medium leading-tight text-center truncate max-w-full"
+                    >
+                      {simBtConnectedDevice ? 'BT Connected' : 'Tap for Bluetooth'}
                     </div>
                   </button>
               </div>
