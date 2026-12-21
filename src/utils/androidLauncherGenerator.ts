@@ -5277,7 +5277,7 @@ ${kotlinThemePresets}
         recyclerPhoneContacts.adapter?.notifyDataSetChanged()
         txtContactsEmpty.visibility = if (filteredPhoneContacts.isEmpty()) View.VISIBLE else View.GONE
         txtContactsEmpty.text = when {
-            q.isNotEmpty() -> "No contacts match \"\$query\""
+            q.isNotEmpty() -> "No contacts match '\$query'"
             !PhoneBookManager.hasContactsPermission(this) ->
                 "Grant Contacts access above to load synced contacts, or tap + Add Contact"
             else -> "No contacts found yet · Tap + Add Contact to add speed-dial numbers"
