@@ -27,6 +27,14 @@ import {
   Home,
   Undo2,
   Layers,
+  Star,
+  Search,
+  Delete,
+  PhoneOff,
+  Plus,
+  PhoneOutgoing,
+  PhoneIncoming,
+  PhoneMissed,
 } from 'lucide-react';
 import {
   LauncherProjectConfig,
@@ -342,20 +350,41 @@ export default function LauncherStudio({
     label: string;
     packageName: string;
     iconKey: DockIconKey;
-    actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings';
+    actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone';
   } | null>(null);
   const [simBtAppOpen, setSimBtAppOpen] = useState<boolean>(false);
+  const [simPhoneOpen, setSimPhoneOpen] = useState<boolean>(false);
+  const [simPhoneTab, setSimPhoneTab] = useState<'dialer' | 'favorites' | 'contacts' | 'recents'>('dialer');
+  const [simDialedNumber, setSimDialedNumber] = useState<string>('');
+  const [simContactSearch, setSimContactSearch] = useState<string>('');
+  const [simShowAddFav, setSimShowAddFav] = useState<boolean>(false);
+  const [simNewFavName, setSimNewFavName] = useState<string>('');
+  const [simNewFavNumber, setSimNewFavNumber] = useState<string>('');
+  const [simContacts, setSimContacts] = useState<
+    { id: string; name: string; number: string; favorite: boolean }[]
+  >([
+    { id: 'c1', name: 'Home', number: '5552348890', favorite: true },
+    { id: 'c2', name: 'Sarah Miller', number: '5558912240', favorite: true },
+    { id: 'c3', name: 'Alex Carter', number: '5554107723', favorite: true },
+    { id: 'c4', name: 'Work Office', number: '5556201190', favorite: false },
+    { id: 'c5', name: 'Roadside Assist', number: '8005550199', favorite: false },
+    { id: 'c6', name: 'Jordan Lee', number: '5553394418', favorite: false },
+  ]);
+  const [simRecents, setSimRecents] = useState<
+    { id: string; name: string; number: string; type: 'outgoing' | 'incoming' | 'missed'; timeLabel: string }[]
+  >([
+    { id: 'r1', name: 'Sarah Miller', number: '5558912240', type: 'outgoing', timeLabel: '12m ago' },
+    { id: 'r2', name: 'Home', number: '5552348890', type: 'incoming', timeLabel: 'Today 9:40 AM' },
+    { id: 'r3', name: 'Work Office', number: '5556201190', type: 'missed', timeLabel: 'Yesterday' },
+  ]);
+  const [simActiveCall, setSimActiveCall] = useState<{
+    name: string;
+    number: string;
+    seconds: number;
+  } | null>(null);
   const [simSettingsOpen, setSimSettingsOpen] = useState<boolean>(false);
   const [simIconPickerSlot, setSimIconPickerSlot] = useState<number | null>(null);
   const [studioIconPickerSlot, setStudioIconPickerSlot] = useState<number | null>(null);
-  const [mediaSwipeOffset, setMediaSwipeOffset] = useState<number>(0);
-  const mediaSwipeRef = React.useRef<{ x: number; y: number; active: boolean; moved: boolean }>({
-    x: 0,
-    y: 0,
-    active: false,
-    moved: false,
-  });
-  const mediaJustSwipedRef = React.useRef<boolean>(false);
   const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
@@ -596,7 +625,15 @@ export default function LauncherStudio({
       slot.packageName === '__LAUNCHER_SETTINGS__'
     ) {
       setSimDrawerOpen(false);
+      setSimPhoneOpen(false);
       setSimSettingsOpen(true);
+      return;
+    }
+    if (slot.actionType === 'phone' || slot.packageName === '__PHONE_DIALER__') {
+      setSimDrawerOpen(false);
+      setSimSettingsOpen(false);
+      setSimBtAppOpen(false);
+      setSimPhoneOpen(true);
       return;
     }
     if (slot.actionType === 'comaps') {
@@ -623,6 +660,123 @@ export default function LauncherStudio({
     }
   };
 
+  useEffect(() => {
+    if (!simActiveCall) return;
+    const timer = window.setInterval(() => {
+      setSimActiveCall((prev) => (prev ? { ...prev, seconds: prev.seconds + 1 } : null));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [simActiveCall !== null]);
+
+  const formatSimPhone = (raw: string): string => {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length === 10) {
+      return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+    }
+    if (digits.length === 11 && digits.startsWith('1')) {
+      return `+1 (${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
+    }
+    if (digits.length === 7) {
+      return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+    }
+    return raw;
+  };
+
+  const getInitials = (name: string): string => {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '#';
+    if (parts.length === 1) return parts[0][0].toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  };
+
+  const handleSimPlaceCall = (rawNum: string, explicitName?: string) => {
+    const clean = rawNum.replace(/[^0-9+*#]/g, '');
+    if (!clean) return;
+    const digits = clean.replace(/\D/g, '');
+    const matched = simContacts.find(
+      (c) => c.number.replace(/\D/g, '') === digits
+    );
+    const label = explicitName || matched?.name || formatSimPhone(clean);
+    setSimActiveCall({ name: label, number: clean, seconds: 0 });
+    setSimRecents((prev) => [
+      {
+        id: `r_${Date.now()}`,
+        name: explicitName || matched?.name || '',
+        number: clean,
+        type: 'outgoing',
+        timeLabel: 'Just now',
+      },
+      ...prev.slice(0, 29),
+    ]);
+  };
+
+  const handleSimToggleFavorite = (name: string, number: string) => {
+    const digits = number.replace(/\D/g, '');
+    setSimContacts((prev) => {
+      const idx = prev.findIndex((c) => c.number.replace(/\D/g, '') === digits);
+      if (idx >= 0) {
+        return prev.map((c, i) => (i === idx ? { ...c, favorite: !c.favorite } : c));
+      }
+      return [
+        {
+          id: `c_${Date.now()}`,
+          name: name.trim() || formatSimPhone(number),
+          number: number.replace(/[^0-9+*#]/g, ''),
+          favorite: true,
+        },
+        ...prev,
+      ];
+    });
+  };
+
+  const handleSimSaveNewFavorite = () => {
+    const clean = simNewFavNumber.replace(/[^0-9+*#]/g, '');
+    if (!clean) return;
+    const name = simNewFavName.trim() || formatSimPhone(clean);
+    const digits = clean.replace(/\D/g, '');
+    setSimContacts((prev) => {
+      const idx = prev.findIndex((c) => c.number.replace(/\D/g, '') === digits);
+      if (idx >= 0) {
+        return prev.map((c, i) =>
+          i === idx ? { ...c, name, number: clean, favorite: true } : c
+        );
+      }
+      return [{ id: `c_${Date.now()}`, name, number: clean, favorite: true }, ...prev];
+    });
+    setSimNewFavName('');
+    setSimNewFavNumber('');
+    setSimShowAddFav(false);
+  };
+
+  const simDialMatch = useMemo(() => {
+    const digits = simDialedNumber.replace(/\D/g, '');
+    if (digits.length < 3) return null;
+    return (
+      simContacts.find((c) => c.number.replace(/\D/g, '') === digits) ||
+      simContacts.find((c) => c.number.replace(/\D/g, '').includes(digits)) ||
+      null
+    );
+  }, [simContacts, simDialedNumber]);
+
+  const simFilteredContacts = useMemo(() => {
+    const q = simContactSearch.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
+    return [...simContacts]
+      .filter((c) => {
+        if (!q) return true;
+        return (
+          c.name.toLowerCase().includes(q) ||
+          (qDigits.length > 0 && c.number.replace(/\D/g, '').includes(qDigits))
+        );
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [simContacts, simContactSearch]);
+
+  const simFavoriteContacts = useMemo(
+    () => simContacts.filter((c) => c.favorite),
+    [simContacts]
+  );
+
   return (
     <div className="space-y-6">
       {/* Studio Header & Primary Download Action */}
@@ -633,13 +787,13 @@ export default function LauncherStudio({
             <span aria-hidden="true">·</span>
             <span>7 Customizable Bottom Dock Icons</span>
             <span aria-hidden="true">·</span>
-            <span>BT Album Art + CoMaps PiP</span>
+            <span>Built-In Phone &amp; CoMaps PiP</span>
           </div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white font-display">
             Stock-Style 1280×720 UIS8581A Car Launcher Builder
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
-            Cobalt-violet frosted glass cards, speedometer/CoMaps hero panel, clock + BT Connected slot, media card with swipeable BT Music &amp; NavRadio+, 7 customizable bottom dock icons, and Launcher Options inside the App Drawer (pinnable to the bottom bar).
+            Cobalt-violet frosted glass cards, speedometer/CoMaps hero panel, clock + Bluetooth phone card with built-in Dialer &amp; Phonebook, media card with top BT Music &amp; Radio buttons, 7 customizable bottom dock icons, and Launcher Options inside the App Drawer.
           </p>
         </div>
 
@@ -941,10 +1095,15 @@ export default function LauncherStudio({
                     </div>
                   </div>
 
-                  {/* BT Connected Frosted Glass Button (Opens Bluetooth Connection App) */}
+                  {/* BT Connected Frosted Glass Button (Opens Built-In Phone Dialer & Phonebook) */}
                   <button
                     type="button"
-                    onClick={() => setSimBtAppOpen(true)}
+                    onClick={() => {
+                      setSimDrawerOpen(false);
+                      setSimSettingsOpen(false);
+                      setSimBtAppOpen(false);
+                      setSimPhoneOpen(true);
+                    }}
                     style={{
                       backgroundColor: `${palette.cardBg}58`,
                       borderColor: `${palette.border}44`,
@@ -988,64 +1147,8 @@ export default function LauncherStudio({
 
             {/* RIGHT MEDIA COLUMN (Always Same Spot on the Right in Both Layouts) */}
             <div className="flex-1 flex flex-col gap-2.5 sm:gap-3 min-h-0 min-w-0 order-3">
-                {/* RIGHT HERO CARD: Shared Dynamic Audio Card (Swipe left/right to switch BT Music ↔ NavRadio+) */}
+                {/* RIGHT HERO CARD: Shared Dynamic Audio Card with Top BT Music & Radio Buttons */}
                 <div
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    mediaSwipeRef.current = {
-                      x: e.clientX,
-                      y: e.clientY,
-                      active: true,
-                      moved: false,
-                    };
-                  }}
-                  onPointerMove={(e) => {
-                    if (!mediaSwipeRef.current.active) return;
-                    const dx = e.clientX - mediaSwipeRef.current.x;
-                    const dy = e.clientY - mediaSwipeRef.current.y;
-                    if (!mediaSwipeRef.current.moved) {
-                      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
-                        mediaSwipeRef.current.moved = true;
-                      } else {
-                        return;
-                      }
-                    }
-                    e.stopPropagation();
-                    setMediaSwipeOffset(Math.max(-44, Math.min(44, dx)));
-                  }}
-                  onPointerUp={(e) => {
-                    if (!mediaSwipeRef.current.active) return;
-                    const dx = e.clientX - mediaSwipeRef.current.x;
-                    const wasSwiping = mediaSwipeRef.current.moved;
-                    mediaSwipeRef.current.active = false;
-                    mediaSwipeRef.current.moved = false;
-                    setMediaSwipeOffset(0);
-                    if (wasSwiping) {
-                      e.stopPropagation();
-                      mediaJustSwipedRef.current = true;
-                      window.setTimeout(() => {
-                        mediaJustSwipedRef.current = false;
-                      }, 0);
-                      if (Math.abs(dx) > 36) {
-                        setSimMediaSource((src) =>
-                          src === 'bluetooth' ? 'navradio' : 'bluetooth'
-                        );
-                        setSimPlaying(true);
-                      }
-                    }
-                  }}
-                  onClickCapture={(e) => {
-                    if (mediaJustSwipedRef.current) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      mediaJustSwipedRef.current = false;
-                    }
-                  }}
-                  onPointerCancel={() => {
-                    mediaSwipeRef.current.active = false;
-                    mediaSwipeRef.current.moved = false;
-                    setMediaSwipeOffset(0);
-                  }}
                   style={{
                     background:
                       simMediaSource === 'navradio'
@@ -1053,7 +1156,7 @@ export default function LauncherStudio({
                         : `linear-gradient(145deg, ${palette.accentSoft}B8 0%, ${palette.surfaceAlt}C8 100%)`,
                     borderColor: `${palette.border}55`,
                   }}
-                  className="flex-[72] rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all select-none touch-pan-y"
+                  className="flex-[72] rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all select-none"
                 >
                   {/* Translucent top-right watermark switches dynamically between Music & Radio */}
                   <div className="pointer-events-none absolute -top-5 -right-5 w-24 h-24 rounded-full bg-white/10 flex items-center justify-center">
@@ -1064,46 +1167,42 @@ export default function LauncherStudio({
                     )}
                   </div>
 
-                  {/* Top Row: Source Indicator / Manual Switch + Swipe Hint */}
-                  <div className="relative z-10 flex items-center justify-between gap-2">
+                  {/* Top Row: 2 Source Buttons (Left = BT Music, Right = Radio) */}
+                  <div className="relative z-10 grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        setSimMediaSource((src) =>
-                          src === 'bluetooth' ? 'navradio' : 'bluetooth'
-                        )
-                      }
-                      title="Swipe left or right on this card (or click) to switch between Bluetooth Music and NavRadio+"
-                      className="inline-flex items-center gap-1.5 text-sm sm:text-base font-semibold text-white hover:text-white bg-white/14 hover:bg-white/22 px-2.5 py-1 rounded-lg transition-colors shrink-0 cursor-pointer"
+                      onClick={() => {
+                        setSimMediaSource('bluetooth');
+                        setSimPlaying(true);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        simMediaSource === 'bluetooth'
+                          ? 'bg-white text-indigo-950 shadow-sm'
+                          : 'bg-white/12 text-white/80 border border-white/20 hover:bg-white/20 hover:text-white'
+                      }`}
                     >
-                      {simMediaSource === 'navradio' ? (
-                        <>
-                          <Radio className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                          <span>NavRadio+</span>
-                        </>
-                      ) : (
-                        <>
-                          <Bluetooth className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                          <span>BT Music</span>
-                        </>
-                      )}
+                      <Bluetooth className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      <span>BT Music</span>
                     </button>
-                    <span className="text-[10px] sm:text-xs font-mono text-white/55 pointer-events-none">
-                      ‹ Swipe ›
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimMediaSource('navradio');
+                        setSimPlaying(true);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        simMediaSource === 'navradio'
+                          ? 'bg-white text-indigo-950 shadow-sm'
+                          : 'bg-white/12 text-white/80 border border-white/20 hover:bg-white/20 hover:text-white'
+                      }`}
+                    >
+                      <Radio className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      <span>Radio</span>
+                    </button>
                   </div>
 
                   {/* Center Readout: Bluetooth Track Info OR NavRadio+ Frequency, RDS & Presets */}
-                  <div
-                    style={{
-                      transform: `translateX(${mediaSwipeOffset}px)`,
-                    }}
-                    className={
-                      mediaSwipeOffset === 0
-                        ? 'relative z-10 transition-transform duration-200 ease-out'
-                        : 'relative z-10'
-                    }
-                  >
+                  <div className="relative z-10">
                   {simMediaSource === 'bluetooth' ? (
                     <div className="relative z-10 text-center px-1 my-1">
                       <div className="text-xl sm:text-3xl font-bold text-white leading-tight line-clamp-2">
@@ -1344,6 +1443,13 @@ export default function LauncherStudio({
                       actionType: 'launcher-settings' as const,
                     },
                     {
+                      presetId: 'phone-dialer',
+                      label: 'Phone',
+                      packageName: '__PHONE_DIALER__',
+                      iconKey: 'phone' as DockIconKey,
+                      actionType: 'phone' as const,
+                    },
+                    {
                       presetId: 'comaps',
                       label: 'CoMaps',
                       packageName: 'app.comaps.google',
@@ -1440,6 +1546,8 @@ export default function LauncherStudio({
                         setSimPinTarget(null);
                         if (item.actionType === 'launcher-settings') {
                           setSimSettingsOpen(true);
+                        } else if (item.actionType === 'phone') {
+                          setSimPhoneOpen(true);
                         }
                       }}
                       className="flex-1 w-full flex flex-col items-center justify-center gap-1 cursor-pointer"
@@ -1459,6 +1567,442 @@ export default function LauncherStudio({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Interactive Built-In Phone Dialer & Phonebook Overlay inside 1280x720 Preview */}
+          {simPhoneOpen && (
+            <div
+              style={{ backgroundColor: palette.background }}
+              className="absolute inset-0 z-20 p-4 sm:p-5 flex flex-col gap-3"
+            >
+              {/* Header: Connected Phone + 4 Tabs + BT Settings + Close */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Phone className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />
+                  <span className="text-base sm:text-lg font-bold text-white font-display">
+                    Phone
+                  </span>
+                  <span className="text-xs sm:text-sm text-white/75 truncate">
+                    · {simBtConnectedDevice ?? 'Not Connected'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      ['dialer', 'Dialer'],
+                      ['favorites', 'Favorites'],
+                      ['contacts', 'Phonebook'],
+                      ['recents', 'Recents'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setSimPhoneTab(key);
+                        setSimShowAddFav(false);
+                      }}
+                      className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        simPhoneTab === key
+                          ? 'bg-white text-indigo-950'
+                          : 'bg-white/12 text-white/85 hover:bg-white/20'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimPhoneOpen(false);
+                      setSimBtAppOpen(true);
+                    }}
+                    className="ml-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/12 hover:bg-white/20 text-white border border-white/15 cursor-pointer whitespace-nowrap"
+                  >
+                    BT Settings
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSimPhoneOpen(false)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-950 cursor-pointer whitespace-nowrap"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Close</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Simulated Bluetooth Call Banner */}
+              {simActiveCall && (
+                <div className="rounded-xl bg-emerald-600/25 border border-emerald-400/40 px-4 py-2 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center text-white shrink-0">
+                      <Phone className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">
+                        Calling {simActiveCall.name}
+                      </div>
+                      <div className="text-xs text-emerald-200 font-mono tabular-nums">
+                        Bluetooth Hands-Free · {Math.floor(simActiveCall.seconds / 60)}:
+                        {String(simActiveCall.seconds % 60).padStart(2, '0')}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSimActiveCall(null)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold cursor-pointer shrink-0"
+                  >
+                    <PhoneOff className="w-3.5 h-3.5" />
+                    <span>End Call</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Add Custom Favorite Inline Form */}
+              {simShowAddFav && (
+                <div
+                  style={{
+                    backgroundColor: `${palette.cardBg}88`,
+                    borderColor: `${palette.border}55`,
+                  }}
+                  className="rounded-xl border p-3 flex flex-wrap items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={simNewFavName}
+                    onChange={(e) => setSimNewFavName(e.target.value)}
+                    placeholder="Contact name (e.g. Home)"
+                    className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white/10 border border-white/20 text-xs text-white placeholder:text-white/50 outline-none"
+                  />
+                  <input
+                    type="tel"
+                    value={simNewFavNumber}
+                    onChange={(e) => setSimNewFavNumber(e.target.value)}
+                    placeholder="Phone number"
+                    className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white/10 border border-white/20 text-xs text-white placeholder:text-white/50 outline-none font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSimSaveNewFavorite}
+                    className="h-9 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSimShowAddFav(false)}
+                    className="h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+
+              {/* TAB 1: DIALER */}
+              {simPhoneTab === 'dialer' && (
+                <div className="grid grid-cols-12 gap-3.5 flex-1 min-h-0">
+                  {/* Left: Display + Actions */}
+                  <div className="col-span-5 flex flex-col gap-2.5 min-h-0">
+                    <div
+                      style={{
+                        backgroundColor: `${palette.cardBg}70`,
+                        borderColor: `${palette.border}55`,
+                      }}
+                      className="flex-1 rounded-xl border p-4 flex flex-col items-center justify-center text-center min-h-0"
+                    >
+                      <div className="text-xl sm:text-3xl font-bold font-mono tabular-nums text-white truncate max-w-full">
+                        {simDialedNumber ? (
+                          formatSimPhone(simDialedNumber)
+                        ) : (
+                          <span className="text-white/35">Enter number</span>
+                        )}
+                      </div>
+                      <div className="text-xs sm:text-sm text-white/75 mt-2 truncate max-w-full">
+                        {simDialMatch
+                          ? simDialMatch.name
+                          : simDialedNumber
+                          ? 'Ready to call via Bluetooth'
+                          : 'Tap digits to dial via Bluetooth'}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSimDialedNumber((n) => n.slice(0, -1))}
+                        onDoubleClick={() => setSimDialedNumber('')}
+                        className="h-11 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Delete className="w-4 h-4" />
+                        <span>Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSimNewFavNumber(simDialedNumber);
+                          setSimNewFavName(simDialMatch?.name ?? '');
+                          setSimShowAddFav(true);
+                        }}
+                        className="h-11 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Star className="w-4 h-4" />
+                        <span>Save Fav</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSimPlaceCall(simDialedNumber)}
+                      className="h-13 sm:h-14 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-base sm:text-lg font-bold inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer transition-colors"
+                    >
+                      <Phone className="w-5 h-5" />
+                      <span>Call</span>
+                    </button>
+                  </div>
+
+                  {/* Right: 3x4 Oversized Car Keypad */}
+                  <div className="col-span-7 grid grid-cols-3 grid-rows-4 gap-2 min-h-0">
+                    {(
+                      [
+                        ['1', ''],
+                        ['2', 'ABC'],
+                        ['3', 'DEF'],
+                        ['4', 'GHI'],
+                        ['5', 'JKL'],
+                        ['6', 'MNO'],
+                        ['7', 'PQRS'],
+                        ['8', 'TUV'],
+                        ['9', 'WXYZ'],
+                        ['*', ''],
+                        ['0', '+'],
+                        ['#', ''],
+                      ] as const
+                    ).map(([digit, sub]) => (
+                      <button
+                        key={digit}
+                        type="button"
+                        onClick={() =>
+                          setSimDialedNumber((n) => (n.length < 20 ? n + digit : n))
+                        }
+                        className="rounded-xl bg-white/12 hover:bg-white/22 active:scale-[0.98] border border-white/15 flex flex-col items-center justify-center text-white transition-all cursor-pointer"
+                      >
+                        <span className="text-lg sm:text-2xl font-bold leading-none font-mono">
+                          {digit}
+                        </span>
+                        {sub && (
+                          <span className="text-[10px] text-white/60 tracking-wider mt-0.5">
+                            {sub}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: FAVORITES */}
+              {simPhoneTab === 'favorites' && (
+                <div className="flex-1 flex flex-col gap-2.5 min-h-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-white/75">
+                      Tap any favorite to call immediately via Bluetooth
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimNewFavName('');
+                        setSimNewFavNumber('');
+                        setSimShowAddFav(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white text-indigo-950 text-xs font-bold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Favorite</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 flex-1 min-h-0 overflow-y-auto content-start">
+                    {simFavoriteContacts.map((c) => (
+                      <div
+                        key={c.id}
+                        className="rounded-xl bg-white/12 hover:bg-white/18 border border-white/15 p-3 flex items-center gap-3 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSimPlaceCall(c.number, c.name)}
+                          className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-sm font-bold text-white shrink-0">
+                            {getInitials(c.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">
+                              {c.name}
+                            </div>
+                            <div className="text-xs text-white/70 font-mono truncate">
+                              {formatSimPhone(c.number)}
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          title="Remove from Favorites"
+                          onClick={() => handleSimToggleFavorite(c.name, c.number)}
+                          className="p-1.5 text-amber-300 hover:text-white cursor-pointer shrink-0"
+                        >
+                          <Star className="w-4 h-4 fill-current" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: PHONEBOOK */}
+              {simPhoneTab === 'contacts' && (
+                <div className="flex-1 flex flex-col gap-2.5 min-h-0">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-white/55 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={simContactSearch}
+                        onChange={(e) => setSimContactSearch(e.target.value)}
+                        placeholder="Search name or phone number..."
+                        className="w-full h-9 pl-9 pr-3 rounded-lg bg-white/12 border border-white/15 text-xs sm:text-sm text-white placeholder:text-white/50 outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimNewFavName('');
+                        setSimNewFavNumber('');
+                        setSimShowAddFav(true);
+                      }}
+                      className="inline-flex items-center gap-1 h-9 px-3 rounded-lg bg-white/12 hover:bg-white/20 border border-white/15 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Contact</span>
+                    </button>
+                  </div>
+                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                    {simFilteredContacts.map((c) => (
+                      <div
+                        key={c.id}
+                        className="rounded-xl bg-white/10 hover:bg-white/16 border border-white/12 px-3 py-2 flex items-center gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSimPlaceCall(c.number, c.name)}
+                          className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="w-9 h-9 rounded-full bg-white/18 flex items-center justify-center text-xs font-bold text-white shrink-0">
+                            {getInitials(c.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">
+                              {c.name}
+                            </div>
+                            <div className="text-xs text-white/70 font-mono">
+                              {formatSimPhone(c.number)}
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSimToggleFavorite(c.name, c.number)}
+                          className={`p-1.5 cursor-pointer ${
+                            c.favorite ? 'text-amber-300' : 'text-white/45 hover:text-white'
+                          }`}
+                        >
+                          <Star className={`w-4 h-4 ${c.favorite ? 'fill-current' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSimPlaceCall(c.number, c.name)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Call
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: RECENTS */}
+              {simPhoneTab === 'recents' && (
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                  {simRecents.map((r) => {
+                    const isFav = simContacts.some(
+                      (c) =>
+                        c.favorite &&
+                        c.number.replace(/\D/g, '') === r.number.replace(/\D/g, '')
+                    );
+                    return (
+                      <div
+                        key={r.id}
+                        className="rounded-xl bg-white/10 hover:bg-white/16 border border-white/12 px-3 py-2 flex items-center gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSimPlaceCall(r.number, r.name || undefined)}
+                          className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                            {r.type === 'incoming' ? (
+                              <PhoneIncoming className="w-4 h-4 text-sky-300" />
+                            ) : r.type === 'missed' ? (
+                              <PhoneMissed className="w-4 h-4 text-rose-300" />
+                            ) : (
+                              <PhoneOutgoing className="w-4 h-4 text-emerald-300" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">
+                              {r.name || formatSimPhone(r.number)}
+                            </div>
+                            <div className="text-xs text-white/70 truncate">
+                              {r.type === 'incoming'
+                                ? 'Incoming'
+                                : r.type === 'missed'
+                                ? 'Missed'
+                                : 'Outgoing'}
+                              {r.name ? ` · ${formatSimPhone(r.number)}` : ''} · {r.timeLabel}
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSimToggleFavorite(
+                              r.name || formatSimPhone(r.number),
+                              r.number
+                            )
+                          }
+                          className={`p-1.5 cursor-pointer ${
+                            isFav ? 'text-amber-300' : 'text-white/45 hover:text-white'
+                          }`}
+                        >
+                          <Star className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSimPlaceCall(r.number, r.name || undefined)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Call
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

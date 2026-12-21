@@ -398,7 +398,7 @@ export interface DockSlotConfig {
   label: string;
   packageName: string;
   iconKey: DockIconKey;
-  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings';
+  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone';
 }
 
 export interface DockAppPreset {
@@ -406,7 +406,7 @@ export interface DockAppPreset {
   label: string;
   packageName: string;
   iconKey: DockIconKey;
-  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings';
+  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone';
 }
 
 export const DOCK_APP_PRESETS: DockAppPreset[] = [
@@ -437,6 +437,13 @@ export const DOCK_APP_PRESETS: DockAppPreset[] = [
     packageName: '__LAUNCHER_SETTINGS__',
     iconKey: 'settings',
     actionType: 'launcher-settings',
+  },
+  {
+    id: 'phone-dialer',
+    label: 'Phone Dialer & Book',
+    packageName: '__PHONE_DIALER__',
+    iconKey: 'phone',
+    actionType: 'phone',
   },
   {
     id: 'car-settings',
@@ -961,6 +968,8 @@ export function generateAndroidLauncherProject(
           ? '__APP_DRAWER__'
           : s.actionType === 'launcher-settings'
           ? '__LAUNCHER_SETTINGS__'
+          : s.actionType === 'phone'
+          ? '__PHONE_DIALER__'
           : s.packageName.trim() || 'com.android.settings';
       return `        DockSlotDefault(${s.slotIndex}, "${resolvedPkg}", R.drawable.${getAndroidDrawableName(
         s.iconKey
@@ -1226,6 +1235,9 @@ dependencies {
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     ${
@@ -2223,6 +2235,439 @@ class AudioVisualizerView @JvmOverloads constructor(
 }
 `;
 
+  const phoneBookManagerKt = `package ${cfg.packageId}
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.CallLog
+import android.provider.ContactsContract
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+data class PhoneContact(
+    val id: String,
+    val name: String,
+    val number: String,
+    val normalized: String,
+    val isCustom: Boolean = false
+)
+
+data class RecentCallEntry(
+    val id: String,
+    val name: String,
+    val number: String,
+    val type: Int,
+    val timestamp: Long
+)
+
+object PhoneBookManager {
+    private const val PREFS_NAME = "za001_launcher_prefs"
+    private const val KEY_FAVORITES_JSON = "launcher_phone_favorites_json"
+    private const val KEY_RECENTS_JSON = "launcher_phone_recents_json"
+
+    const val TYPE_INCOMING = 1
+    const val TYPE_OUTGOING = 2
+    const val TYPE_MISSED = 3
+
+    fun digitsOnly(raw: String): String {
+        val sb = StringBuilder()
+        for (ch in raw) {
+            if (ch.isDigit()) sb.append(ch)
+        }
+        return sb.toString()
+    }
+
+    fun sanitizeDialable(raw: String): String {
+        val sb = StringBuilder()
+        for (ch in raw) {
+            if (ch.isDigit() || ch == '+' || ch == '*' || ch == '#') {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun formatPhoneNumber(raw: String): String {
+        val clean = sanitizeDialable(raw)
+        if (clean.contains('*') || clean.contains('#')) return clean
+        val digits = digitsOnly(clean)
+        return when {
+            digits.length == 10 ->
+                "(\${digits.substring(0, 3)}) \${digits.substring(3, 6)}-\${digits.substring(6)}"
+            digits.length == 11 && digits.startsWith("1") ->
+                "+1 (\${digits.substring(1, 4)}) \${digits.substring(4, 7)}-\${digits.substring(7)}"
+            digits.length == 7 ->
+                "\${digits.substring(0, 3)}-\${digits.substring(3)}"
+            clean.isNotEmpty() -> clean
+            else -> raw.trim()
+        }
+    }
+
+    fun initials(name: String): String {
+        val parts = name.trim().split(' ').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return "#"
+        if (parts.size == 1) {
+            val first = parts[0].firstOrNull { it.isLetterOrDigit() } ?: '#'
+            return first.uppercaseChar().toString()
+        }
+        val a = parts.first().firstOrNull { it.isLetterOrDigit() } ?: '#'
+        val b = parts.last().firstOrNull { it.isLetterOrDigit() } ?: return a.uppercaseChar().toString()
+        return "\${a.uppercaseChar()}\${b.uppercaseChar()}"
+    }
+
+    private fun numbersMatch(a: String, b: String): Boolean {
+        val da = digitsOnly(a)
+        val db = digitsOnly(b)
+        if (da.isEmpty() || db.isEmpty()) return sanitizeDialable(a) == sanitizeDialable(b)
+        if (da == db) return true
+        if (da.length >= 7 && db.length >= 7) {
+            val tailA = if (da.length > 10) da.takeLast(10) else da
+            val tailB = if (db.length > 10) db.takeLast(10) else db
+            return tailA == tailB
+        }
+        return false
+    }
+
+    fun hasContactsPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasCallLogPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasCallPhonePermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    fun getFavorites(context: Context): List<PhoneContact> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_FAVORITES_JSON, null) ?: return emptyList()
+        val list = mutableListOf<PhoneContact>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "").trim()
+                val number = obj.optString("number", "").trim()
+                if (number.isNotEmpty()) {
+                    val norm = digitsOnly(number).ifEmpty { sanitizeDialable(number) }
+                    list.add(
+                        PhoneContact(
+                            id = "fav_\$norm",
+                            name = name.ifEmpty { formatPhoneNumber(number) },
+                            number = number,
+                            normalized = norm,
+                            isCustom = true
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return list
+    }
+
+    private fun saveFavorites(context: Context, list: List<PhoneContact>) {
+        val arr = JSONArray()
+        for (c in list) {
+            val obj = JSONObject()
+            obj.put("name", c.name)
+            obj.put("number", c.number)
+            arr.put(obj)
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_FAVORITES_JSON, arr.toString())
+            .apply()
+    }
+
+    fun isFavorite(context: Context, number: String): Boolean {
+        return getFavorites(context).any { numbersMatch(it.number, number) }
+    }
+
+    fun addOrUpdateFavorite(context: Context, name: String, number: String) {
+        val cleanNum = sanitizeDialable(number)
+        if (cleanNum.isEmpty()) return
+        val cleanName = name.trim().ifEmpty { formatPhoneNumber(cleanNum) }
+        val current = getFavorites(context).toMutableList()
+        val existingIdx = current.indexOfFirst { numbersMatch(it.number, cleanNum) }
+        val norm = digitsOnly(cleanNum).ifEmpty { cleanNum }
+        val item = PhoneContact("fav_\$norm", cleanName, cleanNum, norm, isCustom = true)
+        if (existingIdx >= 0) {
+            current[existingIdx] = item
+        } else {
+            current.add(0, item)
+        }
+        saveFavorites(context, current)
+    }
+
+    fun removeFavorite(context: Context, number: String) {
+        val updated = getFavorites(context).filterNot { numbersMatch(it.number, number) }
+        saveFavorites(context, updated)
+    }
+
+    fun toggleFavorite(context: Context, name: String, number: String): Boolean {
+        return if (isFavorite(context, number)) {
+            removeFavorite(context, number)
+            false
+        } else {
+            addOrUpdateFavorite(context, name, number)
+            true
+        }
+    }
+
+    @SuppressLint("Range")
+    fun loadContacts(context: Context): List<PhoneContact> {
+        val merged = mutableListOf<PhoneContact>()
+        val seenKeys = HashSet<String>()
+
+        if (hasContactsPermission(context)) {
+            try {
+                val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone._ID,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+                context.contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone._ID)
+                    val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                    val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    var count = 0
+                    while (cursor.moveToNext() && count < 2000) {
+                        val rawNum = if (numIdx >= 0) cursor.getString(numIdx) ?: "" else ""
+                        val cleanNum = sanitizeDialable(rawNum)
+                        if (cleanNum.isEmpty()) continue
+                        val rawName = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim() ?: "" else ""
+                        val name = rawName.ifEmpty { formatPhoneNumber(cleanNum) }
+                        val norm = digitsOnly(cleanNum).ifEmpty { cleanNum }
+                        val dedupeKey = "\${name.lowercase()}|\$norm"
+                        if (seenKeys.add(dedupeKey)) {
+                            val idStr = if (idIdx >= 0) cursor.getString(idIdx) ?: "c_\$count" else "c_\$count"
+                            merged.add(PhoneContact(idStr, name, cleanNum, norm, isCustom = false))
+                            count++
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        // Merge custom saved favorites that aren't already in synced device contacts
+        for (fav in getFavorites(context)) {
+            val alreadyPresent = merged.any { numbersMatch(it.number, fav.number) }
+            if (!alreadyPresent) {
+                merged.add(fav)
+            }
+        }
+
+        merged.sortBy { it.name.lowercase(Locale.getDefault()) }
+        return merged
+    }
+
+    fun findContactByNumber(contacts: List<PhoneContact>, dialed: String): PhoneContact? {
+        val d = digitsOnly(dialed)
+        if (d.length < 3) return null
+        val exact = contacts.firstOrNull { numbersMatch(it.number, dialed) }
+        if (exact != null) return exact
+        return contacts.firstOrNull { it.normalized.contains(d) }
+    }
+
+    fun recordOutgoingCall(context: Context, name: String?, number: String) {
+        val cleanNum = sanitizeDialable(number)
+        if (cleanNum.isEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = loadLocalRecents(context).toMutableList()
+        val entry = RecentCallEntry(
+            id = "local_\${System.currentTimeMillis()}",
+            name = name?.trim().orEmpty(),
+            number = cleanNum,
+            type = TYPE_OUTGOING,
+            timestamp = System.currentTimeMillis()
+        )
+        existing.add(0, entry)
+        val trimmed = existing.take(50)
+        val arr = JSONArray()
+        for (item in trimmed) {
+            val obj = JSONObject()
+            obj.put("id", item.id)
+            obj.put("name", item.name)
+            obj.put("number", item.number)
+            obj.put("type", item.type)
+            obj.put("timestamp", item.timestamp)
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_RECENTS_JSON, arr.toString()).apply()
+    }
+
+    private fun loadLocalRecents(context: Context): List<RecentCallEntry> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_RECENTS_JSON, null) ?: return emptyList()
+        val list = mutableListOf<RecentCallEntry>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val num = obj.optString("number", "").trim()
+                if (num.isNotEmpty()) {
+                    list.add(
+                        RecentCallEntry(
+                            id = obj.optString("id", "local_\$i"),
+                            name = obj.optString("name", ""),
+                            number = num,
+                            type = obj.optInt("type", TYPE_OUTGOING),
+                            timestamp = obj.optLong("timestamp", 0L)
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return list
+    }
+
+    @SuppressLint("MissingPermission")
+    fun loadRecentCalls(context: Context, contacts: List<PhoneContact>): List<RecentCallEntry> {
+        val combined = mutableListOf<RecentCallEntry>()
+
+        if (hasCallLogPermission(context)) {
+            try {
+                val projection = arrayOf(
+                    CallLog.Calls._ID,
+                    CallLog.Calls.CACHED_NAME,
+                    CallLog.Calls.NUMBER,
+                    CallLog.Calls.TYPE,
+                    CallLog.Calls.DATE
+                )
+                context.contentResolver.query(
+                    CallLog.Calls.CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    CallLog.Calls.DATE + " DESC"
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(CallLog.Calls._ID)
+                    val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                    val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                    val typeIdx = cursor.getColumnIndex(CallLog.Calls.TYPE)
+                    val dateIdx = cursor.getColumnIndex(CallLog.Calls.DATE)
+                    var count = 0
+                    while (cursor.moveToNext() && count < 60) {
+                        val num = if (numIdx >= 0) cursor.getString(numIdx)?.trim() ?: "" else ""
+                        if (num.isEmpty()) continue
+                        val cachedName = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim() ?: "" else ""
+                        val callType = if (typeIdx >= 0) cursor.getInt(typeIdx) else TYPE_OUTGOING
+                        val ts = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
+                        val idStr = if (idIdx >= 0) cursor.getString(idIdx) ?: "sys_\$count" else "sys_\$count"
+                        val resolvedName = cachedName.ifEmpty {
+                            findContactByNumber(contacts, num)?.name.orEmpty()
+                        }
+                        combined.add(RecentCallEntry(idStr, resolvedName, num, callType, ts))
+                        count++
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        // Merge local launcher outgoing calls (deduplicating calls within 15 seconds of a system CallLog row)
+        for (local in loadLocalRecents(context)) {
+            val isDuplicate = combined.any { existing ->
+                numbersMatch(existing.number, local.number) &&
+                    kotlin.math.abs(existing.timestamp - local.timestamp) < 15_000L
+            }
+            if (!isDuplicate) {
+                val resolvedName = local.name.ifEmpty {
+                    findContactByNumber(contacts, local.number)?.name.orEmpty()
+                }
+                combined.add(local.copy(name = resolvedName))
+            }
+        }
+
+        combined.sortByDescending { it.timestamp }
+        return combined.take(60)
+    }
+
+    fun formatRelativeTime(timestampMs: Long): String {
+        if (timestampMs <= 0L) return ""
+        val now = System.currentTimeMillis()
+        val diffMin = ((now - timestampMs) / 60_000L).coerceAtLeast(0L)
+        if (diffMin < 1L) return "Just now"
+        if (diffMin < 60L) return "\${diffMin}m ago"
+
+        val calNow = Calendar.getInstance()
+        val calThen = Calendar.getInstance().apply { timeInMillis = timestampMs }
+        val sameYear = calNow.get(Calendar.YEAR) == calThen.get(Calendar.YEAR)
+        val dayDiff = calNow.get(Calendar.DAY_OF_YEAR) - calThen.get(Calendar.DAY_OF_YEAR)
+        val date = Date(timestampMs)
+        return when {
+            sameYear && dayDiff == 0 ->
+                "Today " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(date)
+            sameYear && dayDiff == 1 ->
+                "Yesterday"
+            else ->
+                SimpleDateFormat("MMM d", Locale.getDefault()).format(date)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun placeCall(
+        activity: Activity,
+        number: String,
+        displayName: String?,
+        fallbackOpenBt: () -> Unit
+    ): Boolean {
+        val clean = sanitizeDialable(number)
+        if (clean.isEmpty()) return false
+
+        recordOutgoingCall(activity, displayName, clean)
+        val uri = Uri.fromParts("tel", clean, null)
+
+        if (hasCallPhonePermission(activity)) {
+            try {
+                val callIntent = Intent(Intent.ACTION_CALL, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(callIntent)
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+
+        try {
+            val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(dialIntent)
+            return true
+        } catch (_: Throwable) {
+        }
+
+        fallbackOpenBt()
+        return true
+    }
+}
+`;
+
   const mainActivityKt = `package ${cfg.packageId}
 
 import android.Manifest
@@ -2242,7 +2687,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.text.Editable
+import android.text.TextWatcher
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.location.Location
@@ -2337,6 +2787,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_PENDING_UPDATE_VERSION = "launcher_pending_update_version"
         private const val KEY_AUDIO_PERM_ASKED = "launcher_audio_perm_asked"
         private const val KEY_BT_PERM_ASKED = "launcher_bt_perm_asked"
+        private const val KEY_PHONE_PERMS_ASKED = "launcher_phone_perms_asked"
+        private const val REQ_PHONE_PERMS = 1003
+        private const val REQ_CALL_PERM = 1004
         private const val KEY_NAV_LAUNCH_MODE = "launcher_nav_launch_mode"
         private const val NAV_MODE_IN_CARD = "in_card"
         private const val NAV_MODE_FULLSCREEN = "fullscreen"
@@ -2344,6 +2797,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val WINDOWING_MODE_FREEFORM = 5
         private const val DRAWER_SENTINEL = "__APP_DRAWER__"
         private const val LAUNCHER_SETTINGS_SENTINEL = "__LAUNCHER_SETTINGS__"
+        private const val PHONE_DIALER_SENTINEL = "__PHONE_DIALER__"
         private const val BT_MUSIC_SENTINEL = "__BT_MUSIC__"
         private const val COMAPS_PRIMARY_PKG = "${cfg.comapsPackage}"
         private const val DEFAULT_THEME_ID = "${cfg.themeId}"
@@ -2396,8 +2850,12 @@ ${kotlinThemePresets}
     private var imgBtStatusIcon: ImageView? = null
     private var txtBtStatusTitle: TextView? = null
     private var txtBtStatusSubtitle: TextView? = null
-    private lateinit var txtMediaSourceBadge: TextView
-    private lateinit var imgMediaSourceIcon: ImageView
+    private lateinit var btnMediaSrcBt: LinearLayout
+    private lateinit var imgMediaSrcBt: ImageView
+    private lateinit var txtMediaSrcBt: TextView
+    private lateinit var btnMediaSrcRadio: LinearLayout
+    private lateinit var imgMediaSrcRadio: ImageView
+    private lateinit var txtMediaSrcRadio: TextView
     private lateinit var txtTrackTitle: TextView
     private lateinit var txtTrackArtist: TextView
     private lateinit var mediaVisualizer: AudioVisualizerView
@@ -2406,6 +2864,28 @@ ${kotlinThemePresets}
     private lateinit var appDrawerRecycler: RecyclerView
     private lateinit var launcherSettingsOverlay: LinearLayout
     private lateinit var settingsLeftCard: LinearLayout
+    private lateinit var phoneOverlay: LinearLayout
+    private lateinit var txtPhoneConnectedSub: TextView
+    private lateinit var tabPhoneDialer: TextView
+    private lateinit var tabPhoneFavorites: TextView
+    private lateinit var tabPhoneContacts: TextView
+    private lateinit var tabPhoneRecents: TextView
+    private lateinit var panelPhoneDialer: LinearLayout
+    private lateinit var panelPhoneFavorites: LinearLayout
+    private lateinit var panelPhoneContacts: LinearLayout
+    private lateinit var panelPhoneRecents: LinearLayout
+    private lateinit var phoneDialerDisplayCard: LinearLayout
+    private lateinit var txtDialedNumber: TextView
+    private lateinit var txtDialerMatch: TextView
+    private lateinit var editContactSearch: EditText
+    private lateinit var btnContactsGrantPerm: TextView
+    private lateinit var btnRecentsGrantPerm: TextView
+    private lateinit var recyclerPhoneFavorites: RecyclerView
+    private lateinit var recyclerPhoneContacts: RecyclerView
+    private lateinit var recyclerPhoneRecents: RecyclerView
+    private lateinit var txtFavoritesEmpty: TextView
+    private lateinit var txtContactsEmpty: TextView
+    private lateinit var txtRecentsEmpty: TextView
     private lateinit var settingsRightCard: LinearLayout
     private lateinit var btnUnitKmh: TextView
     private lateinit var btnUnitMph: TextView
@@ -2448,10 +2928,20 @@ ${kotlinThemePresets}
     private val btConnectedDevices = LinkedHashMap<String, String>()
     private var btProxyDeviceName: String? = null
     private var btProxyQueryPending = false
+    private var lastConnectedPhoneName: String? = null
     private var showingRadioSource = false
     private val bgSwitchHandler = Handler(Looper.getMainLooper())
     private var pendingReturnHomeRunnable: Runnable? = null
     private val drawerApps = mutableListOf<ResolveInfo>()
+    private var phoneActiveTab = "dialer"
+    private var dialedNumber = ""
+    private val allPhoneContacts = mutableListOf<PhoneContact>()
+    private val filteredPhoneContacts = mutableListOf<PhoneContact>()
+    private val favoriteContacts = mutableListOf<PhoneContact>()
+    private val recentCallEntries = mutableListOf<RecentCallEntry>()
+    private var pendingCallNumber: String? = null
+    private var pendingCallName: String? = null
+    private var dtmfTone: ToneGenerator? = null
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -2561,8 +3051,12 @@ ${kotlinThemePresets}
         imgBtStatusIcon = findViewById(R.id.imgBtStatusIcon)
         txtBtStatusTitle = findViewById(R.id.txtBtStatusTitle)
         txtBtStatusSubtitle = findViewById(R.id.txtBtStatusSubtitle)
-        txtMediaSourceBadge = findViewById(R.id.txtMediaSourceBadge)
-        imgMediaSourceIcon = findViewById(R.id.imgMediaSourceIcon)
+        btnMediaSrcBt = findViewById(R.id.btnMediaSrcBt)
+        imgMediaSrcBt = findViewById(R.id.imgMediaSrcBt)
+        txtMediaSrcBt = findViewById(R.id.txtMediaSrcBt)
+        btnMediaSrcRadio = findViewById(R.id.btnMediaSrcRadio)
+        imgMediaSrcRadio = findViewById(R.id.imgMediaSrcRadio)
+        txtMediaSrcRadio = findViewById(R.id.txtMediaSrcRadio)
         txtTrackTitle = findViewById(R.id.txtTrackTitle)
         txtTrackArtist = findViewById(R.id.txtTrackArtist)
         mediaVisualizer = findViewById(R.id.mediaVisualizer)
@@ -2570,6 +3064,28 @@ ${kotlinThemePresets}
         appDrawerOverlay = findViewById(R.id.appDrawerOverlay)
         appDrawerRecycler = findViewById(R.id.appDrawerRecycler)
         launcherSettingsOverlay = findViewById(R.id.launcherSettingsOverlay)
+        phoneOverlay = findViewById(R.id.phoneOverlay)
+        txtPhoneConnectedSub = findViewById(R.id.txtPhoneConnectedSub)
+        tabPhoneDialer = findViewById(R.id.tabPhoneDialer)
+        tabPhoneFavorites = findViewById(R.id.tabPhoneFavorites)
+        tabPhoneContacts = findViewById(R.id.tabPhoneContacts)
+        tabPhoneRecents = findViewById(R.id.tabPhoneRecents)
+        panelPhoneDialer = findViewById(R.id.panelPhoneDialer)
+        panelPhoneFavorites = findViewById(R.id.panelPhoneFavorites)
+        panelPhoneContacts = findViewById(R.id.panelPhoneContacts)
+        panelPhoneRecents = findViewById(R.id.panelPhoneRecents)
+        phoneDialerDisplayCard = findViewById(R.id.phoneDialerDisplayCard)
+        txtDialedNumber = findViewById(R.id.txtDialedNumber)
+        txtDialerMatch = findViewById(R.id.txtDialerMatch)
+        editContactSearch = findViewById(R.id.editContactSearch)
+        btnContactsGrantPerm = findViewById(R.id.btnContactsGrantPerm)
+        btnRecentsGrantPerm = findViewById(R.id.btnRecentsGrantPerm)
+        recyclerPhoneFavorites = findViewById(R.id.recyclerPhoneFavorites)
+        recyclerPhoneContacts = findViewById(R.id.recyclerPhoneContacts)
+        recyclerPhoneRecents = findViewById(R.id.recyclerPhoneRecents)
+        txtFavoritesEmpty = findViewById(R.id.txtFavoritesEmpty)
+        txtContactsEmpty = findViewById(R.id.txtContactsEmpty)
+        txtRecentsEmpty = findViewById(R.id.txtRecentsEmpty)
         settingsLeftCard = findViewById(R.id.settingsLeftCard)
         settingsRightCard = findViewById(R.id.settingsRightCard)
         btnUnitKmh = findViewById(R.id.btnUnitKmh)
@@ -2695,6 +3211,7 @@ ${kotlinThemePresets}
         }
         setupLauncherSettingsOverlay()
         setupMaterialIconPickerOverlay()
+        setupPhoneOverlay()
         requestGpsIfNeeded()
         refreshBluetoothStatus()
         cleanupStaleUpdateApks()
@@ -2754,6 +3271,8 @@ ${kotlinThemePresets}
         cancelPendingReturnHome()
         try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
+        try { dtmfTone?.release() } catch (_: Throwable) {}
+        dtmfTone = null
         mediaVisualizer.onHostPause()
         super.onDestroy()
     }
@@ -2939,6 +3458,14 @@ ${kotlinThemePresets}
             if (connected) R.drawable.ic_bt_connected else R.drawable.ic_bt_disconnected
         )
         val cleanName = phoneName?.trim()?.takeIf { it.isNotEmpty() }
+        lastConnectedPhoneName = if (connected) (cleanName ?: "Bluetooth Phone") else null
+        if (::txtPhoneConnectedSub.isInitialized) {
+            txtPhoneConnectedSub.text = if (lastConnectedPhoneName != null) {
+                "·  \$lastConnectedPhoneName"
+            } else {
+                "·  Not Connected"
+            }
+        }
         val displayTitle = when {
             connected && cleanName != null -> cleanName
             connected -> "BT Connected"
@@ -3550,6 +4077,7 @@ ${kotlinThemePresets}
         launcherSettingsOverlay.setBackgroundColor(overlayBg)
         materialIconPickerOverlay.setBackgroundColor(overlayBg)
         appDrawerOverlay.setBackgroundColor(Color.parseColor(preset.background))
+        phoneOverlay.setBackgroundColor(Color.parseColor(preset.background))
 
         val makeSettingsCard = {
             GradientDrawable().apply {
@@ -3561,6 +4089,7 @@ ${kotlinThemePresets}
         }
         settingsLeftCard.background = makeSettingsCard()
         settingsRightCard.background = makeSettingsCard()
+        phoneDialerDisplayCard.background = makeSettingsCard()
     }
 
     private fun openMaterialIconPickerOverlay(slotIndex: Int) {
@@ -3680,6 +4209,7 @@ ${kotlinThemePresets}
             ?: fallback.packageName
         if (currentPkg == DRAWER_SENTINEL) return "apps"
         if (currentPkg == LAUNCHER_SETTINGS_SENTINEL) return "settings"
+        if (currentPkg == PHONE_DIALER_SENTINEL) return "phone"
         if (currentPkg == fallback.packageName) {
             return materialDockIcons.firstOrNull { it.third == fallback.fallbackIconRes }?.first
         }
@@ -3889,6 +4419,7 @@ ${kotlinThemePresets}
                         }
                     }
                     currentPkg == LAUNCHER_SETTINGS_SENTINEL -> showLauncherSettingsDialog()
+                    currentPkg == PHONE_DIALER_SENTINEL -> openPhoneOverlay()
                     currentPkg == BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
                     currentPkg == "app.comaps.google" || currentPkg == "app.comaps.fdroid" ||
                         currentPkg.startsWith("app.comaps.google/") || currentPkg.startsWith("app.comaps.fdroid/") -> {
@@ -3926,7 +4457,10 @@ ${kotlinThemePresets}
                         "Choose App for Dock Slot #\${idx + 1}",
                         includeDrawer = true
                     ) { chosen ->
-                        if (chosen == DRAWER_SENTINEL || chosen == LAUNCHER_SETTINGS_SENTINEL) {
+                        if (chosen == DRAWER_SENTINEL ||
+                            chosen == LAUNCHER_SETTINGS_SENTINEL ||
+                            chosen == PHONE_DIALER_SENTINEL
+                        ) {
                             prefs.edit().remove("\$KEY_DOCK_ICON_PREFIX\$idx").apply()
                         }
                         bindDockButtonVisual(idx, btn, chosen, fallback)
@@ -3973,6 +4507,11 @@ ${kotlinThemePresets}
                 btn.setImageResource(R.drawable.ic_dock_settings)
                 return
             }
+            if (pkg == PHONE_DIALER_SENTINEL) {
+                btn.imageTintList = null
+                btn.setImageResource(R.drawable.ic_dock_phone)
+                return
+            }
             if (pkg == fallback.packageName) {
                 btn.imageTintList = null
                 btn.setImageResource(fallback.fallbackIconRes)
@@ -3987,6 +4526,11 @@ ${kotlinThemePresets}
         if (pkg == LAUNCHER_SETTINGS_SENTINEL) {
             btn.imageTintList = null
             btn.setImageResource(R.drawable.ic_dock_settings)
+            return
+        }
+        if (pkg == PHONE_DIALER_SENTINEL) {
+            btn.imageTintList = null
+            btn.setImageResource(R.drawable.ic_dock_phone)
             return
         }
         if (pkg.contains('/')) {
@@ -4020,6 +4564,8 @@ ${kotlinThemePresets}
         if (includeDrawer) {
             labels.add("All Apps Drawer (Built-In)")
             targets.add(DRAWER_SENTINEL)
+            labels.add("Phone Dialer & Book (Built-In)")
+            targets.add(PHONE_DIALER_SENTINEL)
             labels.add("Launcher Options (Built-In)")
             targets.add(LAUNCHER_SETTINGS_SENTINEL)
         }
@@ -4129,6 +4675,10 @@ ${kotlinThemePresets}
             showLauncherSettingsDialog()
             return
         }
+        if (target == PHONE_DIALER_SENTINEL) {
+            openPhoneOverlay()
+            return
+        }
         if (target.contains('/')) {
             val parts = target.split('/', limit = 2)
             launchComponent(parts[0], parts[1], keepInBackground = keepInBackground)
@@ -4218,7 +4768,7 @@ ${kotlinThemePresets}
             true
         }
         findViewById<View>(R.id.middleStatusCard).setOnClickListener {
-            launchBluetoothConnectionApp()
+            openPhoneOverlay()
         }
     }
 
@@ -4290,12 +4840,32 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun updateMediaSourceButtons(isRadio: Boolean) {
+        val activeText = Color.parseColor("#1E1B4B")
+        val inactiveText = Color.parseColor("#CCFFFFFF")
+
+        if (isRadio) {
+            btnMediaSrcBt.setBackgroundResource(R.drawable.bg_pill_inactive)
+            txtMediaSrcBt.setTextColor(inactiveText)
+            imgMediaSrcBt.imageTintList = ColorStateList.valueOf(inactiveText)
+
+            btnMediaSrcRadio.setBackgroundResource(R.drawable.bg_pill_active)
+            txtMediaSrcRadio.setTextColor(activeText)
+            imgMediaSrcRadio.imageTintList = ColorStateList.valueOf(activeText)
+        } else {
+            btnMediaSrcBt.setBackgroundResource(R.drawable.bg_pill_active)
+            txtMediaSrcBt.setTextColor(activeText)
+            imgMediaSrcBt.imageTintList = ColorStateList.valueOf(activeText)
+
+            btnMediaSrcRadio.setBackgroundResource(R.drawable.bg_pill_inactive)
+            txtMediaSrcRadio.setTextColor(inactiveText)
+            imgMediaSrcRadio.imageTintList = ColorStateList.valueOf(inactiveText)
+        }
+    }
+
     private fun switchMediaSource(toRadio: Boolean) {
         showingRadioSource = toRadio
-        txtMediaSourceBadge.text = if (toRadio) "NavRadio+" else "BT Music"
-        imgMediaSourceIcon.setImageResource(
-            if (toRadio) R.drawable.ic_dock_radio else R.drawable.ic_dock_bluetooth
-        )
+        updateMediaSourceButtons(toRadio)
         mediaVisualizer.setPlaying(true)
 
         // 1. Silent background switch if the target source already has an active MediaSession
@@ -4312,7 +4882,6 @@ ${kotlinThemePresets}
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun setupMediaControls() {
         findViewById<ImageButton>(R.id.btnMediaPrev).setOnClickListener {
             MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
@@ -4323,81 +4892,26 @@ ${kotlinThemePresets}
         findViewById<ImageButton>(R.id.btnMediaNext).setOnClickListener {
             MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_NEXT)
         }
-        // Tap the top-left source indicator to manually flip between NavRadio+ and Bluetooth Music
-        findViewById<View>(R.id.btnMediaSourceSwitch).setOnClickListener {
-            switchMediaSource(!showingRadioSource)
+
+        // Top 2 source buttons: Left = BT Music, Right = Radio
+        updateMediaSourceButtons(showingRadioSource)
+        btnMediaSrcBt.setOnClickListener {
+            switchMediaSource(false)
         }
+        btnMediaSrcRadio.setOnClickListener {
+            switchMediaSource(true)
+        }
+
         // Long-press the shared Media Card to grant Notification Listener permission for BT & NavRadio+
         rightMusicCard.setOnLongClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             true
         }
 
-        // Swipe left or right on the Media Card to switch between NavRadio+ and Bluetooth Music
-        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-        val swipeThresholdPx = 45f * resources.displayMetrics.density
-        val maxVisualDragPx = 44f * resources.displayMetrics.density
-        var downX = 0f
-        var downY = 0f
-        var isSwipingCard = false
-
-        rightMusicCard.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.x
-                    downY = event.y
-                    isSwipingCard = false
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.x - downX
-                    val dy = event.y - downY
-                    if (!isSwipingCard && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
-                        isSwipingCard = true
-                        v.cancelLongPress()
-                    }
-                    if (isSwipingCard) {
-                        val drag = dx.coerceIn(-maxVisualDragPx, maxVisualDragPx)
-                        txtTrackTitle.translationX = drag
-                        txtTrackArtist.translationX = drag
-                        true
-                    } else {
-                        false
-                    }
-                }
-                MotionEvent.ACTION_UP -> {
-                    val dx = event.x - downX
-                    if (isSwipingCard) {
-                        isSwipingCard = false
-                        txtTrackTitle.animate().translationX(0f).setDuration(180).start()
-                        txtTrackArtist.animate().translationX(0f).setDuration(180).start()
-                        if (abs(dx) >= swipeThresholdPx) {
-                            switchMediaSource(!showingRadioSource)
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    if (isSwipingCard) {
-                        isSwipingCard = false
-                        txtTrackTitle.animate().translationX(0f).setDuration(150).start()
-                        txtTrackArtist.animate().translationX(0f).setDuration(150).start()
-                    }
-                    false
-                }
-                else -> false
-            }
-        }
-
         MediaMonitorService.setStateListener { state ->
             runOnUiThread {
                 showingRadioSource = state.isRadio
-                txtMediaSourceBadge.text = if (state.isRadio) "NavRadio+" else "BT Music"
-                imgMediaSourceIcon.setImageResource(
-                    if (state.isRadio) R.drawable.ic_dock_radio else R.drawable.ic_dock_bluetooth
-                )
+                updateMediaSourceButtons(state.isRadio)
                 txtTrackTitle.text = state.title
                 txtTrackArtist.text = state.artist
                 btnMediaPlayPause.setImageResource(
@@ -4412,6 +4926,7 @@ ${kotlinThemePresets}
     private fun resolveTargetDisplayLabel(target: String): String {
         if (target == DRAWER_SENTINEL) return "All Apps Drawer"
         if (target == LAUNCHER_SETTINGS_SENTINEL) return "Launcher Options"
+        if (target == PHONE_DIALER_SENTINEL) return "Phone Dialer & Book"
         if (target == BT_MUSIC_SENTINEL) return "BT Music"
         return try {
             if (target.contains('/')) {
@@ -4530,8 +5045,8 @@ ${kotlinThemePresets}
                 return object : RecyclerView.ViewHolder(cell) {}
             }
 
-            // Position 0 is built-in Launcher Options; positions 1..N are installed apps
-            override fun getItemCount() = drawerApps.size + 1
+            // Position 0 is Launcher Options; Position 1 is Phone; positions 2..N are installed apps
+            override fun getItemCount() = drawerApps.size + 2
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                 val icon = holder.itemView.findViewById<ImageView>(android.R.id.icon)
@@ -4549,7 +5064,20 @@ ${kotlinThemePresets}
                     }
                     return
                 }
-                val info = drawerApps[position - 1]
+                if (position == 1) {
+                    icon.setImageResource(R.drawable.ic_dock_phone)
+                    label.text = "Phone"
+                    holder.itemView.setOnClickListener {
+                        appDrawerOverlay.visibility = View.GONE
+                        openPhoneOverlay()
+                    }
+                    holder.itemView.setOnLongClickListener {
+                        showPinToDockDialog(PHONE_DIALER_SENTINEL, "Phone Dialer & Book")
+                        true
+                    }
+                    return
+                }
+                val info = drawerApps[position - 2]
                 val appLabel = info.loadLabel(packageManager).toString()
                 icon.setImageDrawable(info.loadIcon(packageManager))
                 label.text = appLabel
@@ -4567,6 +5095,656 @@ ${kotlinThemePresets}
             }
         }
         refreshAppDrawerApps()
+    }
+
+    private fun openPhoneOverlay(initialTab: String = phoneActiveTab) {
+        appDrawerOverlay.visibility = View.GONE
+        launcherSettingsOverlay.visibility = View.GONE
+        materialIconPickerOverlay.visibility = View.GONE
+        txtPhoneConnectedSub.text = if (lastConnectedPhoneName != null) {
+            "·  \$lastConnectedPhoneName"
+        } else {
+            "·  Not Connected"
+        }
+        phoneOverlay.visibility = View.VISIBLE
+        selectPhoneTab(initialTab)
+        requestPhoneReadPermissionsIfFirstOpen()
+        reloadPhoneData()
+    }
+
+    private fun requestPhoneReadPermissionsIfFirstOpen() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_PHONE_PERMS_ASKED, false)) return
+        val needed = mutableListOf<String>()
+        if (!PhoneBookManager.hasContactsPermission(this)) {
+            needed.add(Manifest.permission.READ_CONTACTS)
+        }
+        if (!PhoneBookManager.hasCallLogPermission(this)) {
+            needed.add(Manifest.permission.READ_CALL_LOG)
+        }
+        if (!PhoneBookManager.hasCallPhonePermission(this)) {
+            needed.add(Manifest.permission.CALL_PHONE)
+        }
+        prefs.edit().putBoolean(KEY_PHONE_PERMS_ASKED, true).apply()
+        if (needed.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toTypedArray(), REQ_PHONE_PERMS)
+        }
+    }
+
+    private fun playDialTone(digit: String) {
+        try {
+            if (dtmfTone == null) {
+                dtmfTone = ToneGenerator(AudioManager.STREAM_DTMF, 65)
+            }
+            val tone = when (digit) {
+                "0" -> ToneGenerator.TONE_DTMF_0
+                "1" -> ToneGenerator.TONE_DTMF_1
+                "2" -> ToneGenerator.TONE_DTMF_2
+                "3" -> ToneGenerator.TONE_DTMF_3
+                "4" -> ToneGenerator.TONE_DTMF_4
+                "5" -> ToneGenerator.TONE_DTMF_5
+                "6" -> ToneGenerator.TONE_DTMF_6
+                "7" -> ToneGenerator.TONE_DTMF_7
+                "8" -> ToneGenerator.TONE_DTMF_8
+                "9" -> ToneGenerator.TONE_DTMF_9
+                "*" -> ToneGenerator.TONE_DTMF_S
+                "#" -> ToneGenerator.TONE_DTMF_P
+                else -> ToneGenerator.TONE_DTMF_0
+            }
+            dtmfTone?.startTone(tone, 90)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun updateDialerDisplay() {
+        if (dialedNumber.isEmpty()) {
+            txtDialedNumber.text = ""
+            txtDialerMatch.text = "Tap digits to dial via Bluetooth"
+            return
+        }
+        txtDialedNumber.text = PhoneBookManager.formatPhoneNumber(dialedNumber)
+        val match = PhoneBookManager.findContactByNumber(allPhoneContacts, dialedNumber)
+        txtDialerMatch.text = if (match != null) {
+            match.name
+        } else {
+            "Ready to call via Bluetooth"
+        }
+    }
+
+    private fun triggerPhoneCall(rawNumber: String, displayName: String? = null) {
+        val clean = PhoneBookManager.sanitizeDialable(rawNumber)
+        if (clean.isEmpty()) {
+            Toast.makeText(this, "Enter a phone number first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val matchedName = displayName?.takeIf { it.isNotBlank() }
+            ?: PhoneBookManager.findContactByNumber(allPhoneContacts, clean)?.name
+        if (!PhoneBookManager.hasCallPhonePermission(this)) {
+            pendingCallNumber = clean
+            pendingCallName = matchedName
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.CALL_PHONE),
+                REQ_CALL_PERM
+            )
+            return
+        }
+        val label = matchedName ?: PhoneBookManager.formatPhoneNumber(clean)
+        Toast.makeText(this, "Calling \$label via Bluetooth...", Toast.LENGTH_SHORT).show()
+        PhoneBookManager.placeCall(this, clean, matchedName) {
+            launchBluetoothConnectionApp()
+        }
+        reloadPhoneData()
+    }
+
+    private fun showAddFavoriteDialog(prefillNumber: String = "", prefillName: String = "") {
+        val density = resources.displayMetrics.density
+        val pad = (18f * density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (12f * density).toInt(), pad, 0)
+        }
+        val inputName = EditText(this).apply {
+            hint = "Contact Name (e.g. Home, Work)"
+            setText(prefillName)
+            textSize = 18f
+            setSingleLine(true)
+        }
+        val inputNum = EditText(this).apply {
+            hint = "Phone Number"
+            setText(prefillNumber)
+            textSize = 18f
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine(true)
+        }
+        box.addView(inputName)
+        box.addView(inputNum)
+        AlertDialog.Builder(this)
+            .setTitle("Save Favorite Contact")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val num = inputNum.text?.toString()?.trim().orEmpty()
+                val name = inputName.text?.toString()?.trim().orEmpty()
+                if (PhoneBookManager.sanitizeDialable(num).isEmpty()) {
+                    Toast.makeText(this, "Please enter a valid number", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                PhoneBookManager.addOrUpdateFavorite(this, name, num)
+                reloadPhoneData()
+                Toast.makeText(this, "Saved to Favorites", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun selectPhoneTab(tab: String) {
+        phoneActiveTab = tab
+        val activeColor = Color.parseColor("#1E1B4B")
+        val inactiveColor = Color.parseColor("#E6FFFFFF")
+        val tabs = listOf(
+            "dialer" to tabPhoneDialer,
+            "favorites" to tabPhoneFavorites,
+            "contacts" to tabPhoneContacts,
+            "recents" to tabPhoneRecents
+        )
+        for ((key, view) in tabs) {
+            val selected = key == tab
+            view.setBackgroundResource(if (selected) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive)
+            view.setTextColor(if (selected) activeColor else inactiveColor)
+        }
+        panelPhoneDialer.visibility = if (tab == "dialer") View.VISIBLE else View.GONE
+        panelPhoneFavorites.visibility = if (tab == "favorites") View.VISIBLE else View.GONE
+        panelPhoneContacts.visibility = if (tab == "contacts") View.VISIBLE else View.GONE
+        panelPhoneRecents.visibility = if (tab == "recents") View.VISIBLE else View.GONE
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun filterPhoneContacts(query: String) {
+        val q = query.trim().lowercase()
+        val qDigits = PhoneBookManager.digitsOnly(q)
+        filteredPhoneContacts.clear()
+        if (q.isEmpty()) {
+            filteredPhoneContacts.addAll(allPhoneContacts)
+        } else {
+            for (c in allPhoneContacts) {
+                val matchesName = c.name.lowercase().contains(q)
+                val matchesNum = qDigits.isNotEmpty() && c.normalized.contains(qDigits)
+                if (matchesName || matchesNum) {
+                    filteredPhoneContacts.add(c)
+                }
+            }
+        }
+        recyclerPhoneContacts.adapter?.notifyDataSetChanged()
+        txtContactsEmpty.visibility = if (filteredPhoneContacts.isEmpty()) View.VISIBLE else View.GONE
+        txtContactsEmpty.text = when {
+            q.isNotEmpty() -> "No contacts match \"\$query\""
+            !PhoneBookManager.hasContactsPermission(this) ->
+                "Grant Contacts access above to load synced contacts, or tap + Add Contact"
+            else -> "No contacts found yet · Tap + Add Contact to add speed-dial numbers"
+        }
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun reloadPhoneData() {
+        val contacts = PhoneBookManager.loadContacts(this)
+        allPhoneContacts.clear()
+        allPhoneContacts.addAll(contacts)
+
+        val favs = PhoneBookManager.getFavorites(this)
+        favoriteContacts.clear()
+        favoriteContacts.addAll(favs)
+        recyclerPhoneFavorites.adapter?.notifyDataSetChanged()
+        txtFavoritesEmpty.visibility = if (favoriteContacts.isEmpty()) View.VISIBLE else View.GONE
+
+        btnContactsGrantPerm.visibility =
+            if (PhoneBookManager.hasContactsPermission(this)) View.GONE else View.VISIBLE
+        filterPhoneContacts(editContactSearch.text?.toString().orEmpty())
+
+        btnRecentsGrantPerm.visibility =
+            if (PhoneBookManager.hasCallLogPermission(this)) View.GONE else View.VISIBLE
+        val recents = PhoneBookManager.loadRecentCalls(this, contacts)
+        recentCallEntries.clear()
+        recentCallEntries.addAll(recents)
+        recyclerPhoneRecents.adapter?.notifyDataSetChanged()
+        txtRecentsEmpty.visibility = if (recentCallEntries.isEmpty()) View.VISIBLE else View.GONE
+
+        updateDialerDisplay()
+    }
+
+    private fun setupPhoneOverlay() {
+        val density = resources.displayMetrics.density
+
+        findViewById<View>(R.id.btnClosePhone).setOnClickListener {
+            phoneOverlay.visibility = View.GONE
+        }
+        findViewById<View>(R.id.btnPhoneBtSettings).setOnClickListener {
+            phoneOverlay.visibility = View.GONE
+            launchBluetoothConnectionApp()
+        }
+
+        tabPhoneDialer.setOnClickListener { selectPhoneTab("dialer") }
+        tabPhoneFavorites.setOnClickListener {
+            selectPhoneTab("favorites")
+            reloadPhoneData()
+        }
+        tabPhoneContacts.setOnClickListener {
+            selectPhoneTab("contacts")
+            reloadPhoneData()
+        }
+        tabPhoneRecents.setOnClickListener {
+            selectPhoneTab("recents")
+            reloadPhoneData()
+        }
+
+        // Dialer Keypad bindings
+        val keypadPairs = listOf(
+            R.id.btnKey1 to "1",
+            R.id.btnKey2 to "2",
+            R.id.btnKey3 to "3",
+            R.id.btnKey4 to "4",
+            R.id.btnKey5 to "5",
+            R.id.btnKey6 to "6",
+            R.id.btnKey7 to "7",
+            R.id.btnKey8 to "8",
+            R.id.btnKey9 to "9",
+            R.id.btnKeyStar to "*",
+            R.id.btnKey0 to "0",
+            R.id.btnKeyHash to "#"
+        )
+        for ((resId, digit) in keypadPairs) {
+            val keyView = findViewById<View>(resId)
+            keyView.setOnClickListener {
+                if (dialedNumber.length < 24) {
+                    dialedNumber += digit
+                    playDialTone(digit)
+                    updateDialerDisplay()
+                }
+            }
+            if (digit == "0") {
+                keyView.setOnLongClickListener {
+                    if (dialedNumber.length < 24) {
+                        dialedNumber += "+"
+                        playDialTone("0")
+                        updateDialerDisplay()
+                    }
+                    true
+                }
+            }
+        }
+
+        val btnBack = findViewById<View>(R.id.btnDialBackspace)
+        btnBack.setOnClickListener {
+            if (dialedNumber.isNotEmpty()) {
+                dialedNumber = dialedNumber.dropLast(1)
+                updateDialerDisplay()
+            }
+        }
+        btnBack.setOnLongClickListener {
+            dialedNumber = ""
+            updateDialerDisplay()
+            true
+        }
+
+        findViewById<View>(R.id.btnDialSaveFav).setOnClickListener {
+            val match = PhoneBookManager.findContactByNumber(allPhoneContacts, dialedNumber)
+            showAddFavoriteDialog(dialedNumber, match?.name.orEmpty())
+        }
+
+        findViewById<View>(R.id.btnDialCall).setOnClickListener {
+            triggerPhoneCall(dialedNumber)
+        }
+
+        findViewById<View>(R.id.btnAddFavorite).setOnClickListener {
+            showAddFavoriteDialog()
+        }
+        findViewById<View>(R.id.btnContactsAddCustom).setOnClickListener {
+            showAddFavoriteDialog()
+        }
+        btnContactsGrantPerm.setOnClickListener {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.READ_CONTACTS),
+                REQ_PHONE_PERMS
+            )
+        }
+        btnRecentsGrantPerm.setOnClickListener {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.READ_CALL_LOG),
+                REQ_PHONE_PERMS
+            )
+        }
+
+        editContactSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                filterPhoneContacts(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        // Favorites 3-column Speed-Dial Grid
+        recyclerPhoneFavorites.layoutManager = GridLayoutManager(this, 3)
+        recyclerPhoneFavorites.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val card = LinearLayout(parent.context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.bg_pill_inactive)
+                    val p = (16f * density).toInt()
+                    setPadding(p, (14f * density).toInt(), p, (14f * density).toInt())
+                    layoutParams = ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (104f * density).toInt()
+                    ).apply {
+                        val m = (6f * density).toInt()
+                        setMargins(m, m, m, m)
+                    }
+                }
+                val avatar = TextView(parent.context).apply {
+                    id = android.R.id.icon
+                    gravity = android.view.Gravity.CENTER
+                    textSize = 20f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor("#38FFFFFF"))
+                    }
+                    val sz = (52f * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                        marginEnd = (14f * density).toInt()
+                    }
+                }
+                val col = LinearLayout(parent.context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val nameTv = TextView(parent.context).apply {
+                    id = android.R.id.text1
+                    textSize = 20f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val numTv = TextView(parent.context).apply {
+                    id = android.R.id.text2
+                    textSize = 15f
+                    setTextColor(Color.parseColor("#CCFFFFFF"))
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                col.addView(nameTv)
+                col.addView(numTv)
+                card.addView(avatar)
+                card.addView(col)
+                return object : RecyclerView.ViewHolder(card) {}
+            }
+
+            override fun getItemCount() = favoriteContacts.size
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val c = favoriteContacts[position]
+                holder.itemView.findViewById<TextView>(android.R.id.icon).text =
+                    PhoneBookManager.initials(c.name)
+                holder.itemView.findViewById<TextView>(android.R.id.text1).text = c.name
+                holder.itemView.findViewById<TextView>(android.R.id.text2).text =
+                    PhoneBookManager.formatPhoneNumber(c.number)
+                holder.itemView.setOnClickListener {
+                    triggerPhoneCall(c.number, c.name)
+                }
+                holder.itemView.setOnLongClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Remove Favorite")
+                        .setMessage("Remove \${c.name} from Favorites?")
+                        .setPositiveButton("Remove") { _, _ ->
+                            PhoneBookManager.removeFavorite(this@MainActivity, c.number)
+                            reloadPhoneData()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                    true
+                }
+            }
+        }
+
+        // Phonebook Contacts List
+        recyclerPhoneContacts.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        recyclerPhoneContacts.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val row = LinearLayout(parent.context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.bg_pill_inactive)
+                    val ph = (16f * density).toInt()
+                    val pv = (10f * density).toInt()
+                    setPadding(ph, pv, ph, pv)
+                    layoutParams = ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (72f * density).toInt()
+                    ).apply {
+                        bottomMargin = (8f * density).toInt()
+                    }
+                }
+                val avatar = TextView(parent.context).apply {
+                    id = android.R.id.icon
+                    gravity = android.view.Gravity.CENTER
+                    textSize = 18f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor("#33FFFFFF"))
+                    }
+                    val sz = (46f * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                        marginEnd = (14f * density).toInt()
+                    }
+                }
+                val col = LinearLayout(parent.context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val nameTv = TextView(parent.context).apply {
+                    id = android.R.id.text1
+                    textSize = 20f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val numTv = TextView(parent.context).apply {
+                    id = android.R.id.text2
+                    textSize = 15f
+                    setTextColor(Color.parseColor("#CCFFFFFF"))
+                    maxLines = 1
+                }
+                col.addView(nameTv)
+                col.addView(numTv)
+
+                val starBtn = TextView(parent.context).apply {
+                    id = android.R.id.button1
+                    gravity = android.view.Gravity.CENTER
+                    textSize = 24f
+                    val sz = (52f * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                        marginEnd = (8f * density).toInt()
+                    }
+                }
+                val callTag = TextView(parent.context).apply {
+                    id = android.R.id.button2
+                    text = "Call"
+                    textSize = 16f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundResource(R.drawable.bg_call_button)
+                    layoutParams = LinearLayout.LayoutParams(
+                        (88f * density).toInt(),
+                        (44f * density).toInt()
+                    )
+                }
+                row.addView(avatar)
+                row.addView(col)
+                row.addView(starBtn)
+                row.addView(callTag)
+                return object : RecyclerView.ViewHolder(row) {}
+            }
+
+            override fun getItemCount() = filteredPhoneContacts.size
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val c = filteredPhoneContacts[position]
+                val isFav = PhoneBookManager.isFavorite(this@MainActivity, c.number)
+                holder.itemView.findViewById<TextView>(android.R.id.icon).text =
+                    PhoneBookManager.initials(c.name)
+                holder.itemView.findViewById<TextView>(android.R.id.text1).text = c.name
+                holder.itemView.findViewById<TextView>(android.R.id.text2).text =
+                    PhoneBookManager.formatPhoneNumber(c.number)
+                val starBtn = holder.itemView.findViewById<TextView>(android.R.id.button1)
+                starBtn.text = if (isFav) "★" else "☆"
+                starBtn.setTextColor(if (isFav) Color.parseColor("#FACC15") else Color.parseColor("#99FFFFFF"))
+                starBtn.setOnClickListener {
+                    val nowFav = PhoneBookManager.toggleFavorite(this@MainActivity, c.name, c.number)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (nowFav) "Added \${c.name} to Favorites" else "Removed from Favorites",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    reloadPhoneData()
+                }
+                val dialAction = View.OnClickListener { triggerPhoneCall(c.number, c.name) }
+                holder.itemView.setOnClickListener(dialAction)
+                holder.itemView.findViewById<View>(android.R.id.button2).setOnClickListener(dialAction)
+            }
+        }
+
+        // Recent Calls List
+        recyclerPhoneRecents.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        recyclerPhoneRecents.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val row = LinearLayout(parent.context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.bg_pill_inactive)
+                    val ph = (16f * density).toInt()
+                    val pv = (10f * density).toInt()
+                    setPadding(ph, pv, ph, pv)
+                    layoutParams = ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (72f * density).toInt()
+                    ).apply {
+                        bottomMargin = (8f * density).toInt()
+                    }
+                }
+                val dirBadge = TextView(parent.context).apply {
+                    id = android.R.id.icon
+                    gravity = android.view.Gravity.CENTER
+                    textSize = 20f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor("#2AFFFFFF"))
+                    }
+                    val sz = (46f * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                        marginEnd = (14f * density).toInt()
+                    }
+                }
+                val col = LinearLayout(parent.context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val titleTv = TextView(parent.context).apply {
+                    id = android.R.id.text1
+                    textSize = 20f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val metaTv = TextView(parent.context).apply {
+                    id = android.R.id.text2
+                    textSize = 15f
+                    setTextColor(Color.parseColor("#CCFFFFFF"))
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                col.addView(titleTv)
+                col.addView(metaTv)
+
+                val starBtn = TextView(parent.context).apply {
+                    id = android.R.id.button1
+                    gravity = android.view.Gravity.CENTER
+                    textSize = 24f
+                    val sz = (52f * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                        marginEnd = (8f * density).toInt()
+                    }
+                }
+                val callTag = TextView(parent.context).apply {
+                    id = android.R.id.button2
+                    text = "Call"
+                    textSize = 16f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundResource(R.drawable.bg_call_button)
+                    layoutParams = LinearLayout.LayoutParams(
+                        (88f * density).toInt(),
+                        (44f * density).toInt()
+                    )
+                }
+                row.addView(dirBadge)
+                row.addView(col)
+                row.addView(starBtn)
+                row.addView(callTag)
+                return object : RecyclerView.ViewHolder(row) {}
+            }
+
+            override fun getItemCount() = recentCallEntries.size
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val r = recentCallEntries[position]
+                val dirTv = holder.itemView.findViewById<TextView>(android.R.id.icon)
+                val (arrow, typeLabel, arrowColor) = when (r.type) {
+                    PhoneBookManager.TYPE_INCOMING -> Triple("↙", "Incoming", Color.parseColor("#38BDF8"))
+                    PhoneBookManager.TYPE_MISSED -> Triple("✕", "Missed", Color.parseColor("#F87171"))
+                    else -> Triple("↗", "Outgoing", Color.parseColor("#34D399"))
+                }
+                dirTv.text = arrow
+                dirTv.setTextColor(arrowColor)
+
+                val formattedNum = PhoneBookManager.formatPhoneNumber(r.number)
+                val displayName = r.name.ifEmpty { formattedNum }
+                holder.itemView.findViewById<TextView>(android.R.id.text1).text = displayName
+                val timeText = PhoneBookManager.formatRelativeTime(r.timestamp)
+                val metaParts = listOfNotNull(
+                    typeLabel,
+                    if (r.name.isNotEmpty()) formattedNum else null,
+                    timeText.takeIf { it.isNotEmpty() }
+                )
+                holder.itemView.findViewById<TextView>(android.R.id.text2).text = metaParts.joinToString(" · ")
+
+                val isFav = PhoneBookManager.isFavorite(this@MainActivity, r.number)
+                val starBtn = holder.itemView.findViewById<TextView>(android.R.id.button1)
+                starBtn.text = if (isFav) "★" else "☆"
+                starBtn.setTextColor(if (isFav) Color.parseColor("#FACC15") else Color.parseColor("#99FFFFFF"))
+                starBtn.setOnClickListener {
+                    val nowFav = PhoneBookManager.toggleFavorite(this@MainActivity, displayName, r.number)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (nowFav) "Saved to Favorites" else "Removed from Favorites",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    reloadPhoneData()
+                }
+                val dialAction = View.OnClickListener { triggerPhoneCall(r.number, r.name.ifEmpty { null }) }
+                holder.itemView.setOnClickListener(dialAction)
+                holder.itemView.findViewById<View>(android.R.id.button2).setOnClickListener(dialAction)
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -4629,6 +5807,21 @@ ${kotlinThemePresets}
                     }
                 }
             }
+        } else if (requestCode == REQ_PHONE_PERMS) {
+            reloadPhoneData()
+        } else if (requestCode == REQ_CALL_PERM) {
+            val num = pendingCallNumber
+            val name = pendingCallName
+            pendingCallNumber = null
+            pendingCallName = null
+            if (!num.isNullOrEmpty()) {
+                val label = name ?: PhoneBookManager.formatPhoneNumber(num)
+                Toast.makeText(this, "Calling \$label via Bluetooth...", Toast.LENGTH_SHORT).show()
+                PhoneBookManager.placeCall(this, num, name) {
+                    launchBluetoothConnectionApp()
+                }
+                reloadPhoneData()
+            }
         }
     }
 
@@ -4653,6 +5846,9 @@ ${kotlinThemePresets}
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            phoneOverlay.visibility == View.VISIBLE -> {
+                phoneOverlay.visibility = View.GONE
+            }
             materialIconPickerOverlay.visibility == View.VISIBLE -> {
                 materialIconPickerOverlay.visibility = View.GONE
             }
@@ -5051,52 +6247,75 @@ ${kotlinThemePresets}
                         android:orientation="vertical"
                         android:padding="14dp">
 
+                        <!-- Top 2 Source Buttons: Left = BT Music, Right = Radio -->
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
+                            android:layout_height="46dp"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
                             <LinearLayout
-                                android:id="@+id/btnMediaSourceSwitch"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackground"
-                                android:gravity="center_vertical"
+                                android:id="@+id/btnMediaSrcBt"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_marginEnd="8dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_pill_active"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center"
                                 android:orientation="horizontal"
-                                android:paddingHorizontal="6dp"
-                                android:paddingVertical="4dp">
+                                android:paddingHorizontal="10dp">
 
                                 <ImageView
-                                    android:id="@+id/imgMediaSourceIcon"
-                                    android:layout_width="22dp"
-                                    android:layout_height="22dp"
-                                    android:contentDescription="Active Audio Source"
+                                    android:id="@+id/imgMediaSrcBt"
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:contentDescription="Bluetooth Music"
                                     android:src="@drawable/ic_dock_bluetooth" />
 
                                 <TextView
-                                    android:id="@+id/txtMediaSourceBadge"
+                                    android:id="@+id/txtMediaSrcBt"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
+                                    android:layout_marginStart="6dp"
+                                    android:maxLines="1"
                                     android:text="BT Music"
-                                    android:textColor="@color/launcher_text_primary"
-                                    android:textSize="18sp"
+                                    android:textColor="#1E1B4B"
+                                    android:textSize="16sp"
                                     android:textStyle="bold" />
                             </LinearLayout>
 
-                            <View
+                            <LinearLayout
+                                android:id="@+id/btnMediaSrcRadio"
                                 android:layout_width="0dp"
-                                android:layout_height="1dp"
-                                android:layout_weight="1" />
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_pill_inactive"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:orientation="horizontal"
+                                android:paddingHorizontal="10dp">
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="‹ Swipe ›"
-                                android:textColor="#80FFFFFF"
-                                android:textSize="12sp" />
+                                <ImageView
+                                    android:id="@+id/imgMediaSrcRadio"
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:contentDescription="Radio"
+                                    android:src="@drawable/ic_dock_radio" />
+
+                                <TextView
+                                    android:id="@+id/txtMediaSrcRadio"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:maxLines="1"
+                                    android:text="Radio"
+                                    android:textColor="#CCFFFFFF"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
                         </LinearLayout>
 
                         <View
@@ -6034,6 +7253,681 @@ ${[0, 1, 2, 3, 4, 5, 6]
             android:layout_marginTop="12dp"
             android:layout_weight="1" />
     </LinearLayout>
+
+    <!-- Full-Screen Solid Phone Dialer & Phonebook Overlay -->
+    <LinearLayout
+        android:id="@+id/phoneOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="${overlayBgHex}"
+        android:clickable="true"
+        android:elevation="16dp"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:padding="18dp"
+        android:visibility="gone">
+
+        <!-- Phone Header: Status + 4 Tabs + BT Settings + Close -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:contentDescription="Phone"
+                android:src="@drawable/ic_dock_phone" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="Phone"
+                android:textColor="#FFFFFF"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtPhoneConnectedSub"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="·  Not Connected"
+                android:textColor="#CCFFFFFF"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/tabPhoneDialer"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_pill_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:text="Dialer"
+                android:textColor="#1E1B4B"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tabPhoneFavorites"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:text="Favorites"
+                android:textColor="#E6FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tabPhoneContacts"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:text="Phonebook"
+                android:textColor="#E6FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tabPhoneRecents"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:text="Recents"
+                android:textColor="#E6FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnPhoneBtSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="16dp"
+                android:text="BT Settings"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnClosePhone"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:background="@drawable/bg_pill_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="20dp"
+                android:text="✕  Close"
+                android:textColor="#1E1B4B"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Body: 4 Switchable Panels -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="14dp"
+            android:layout_weight="1">
+
+            <!-- TAB 1: DIALER (Split Landscape Keypad) -->
+            <LinearLayout
+                android:id="@+id/panelPhoneDialer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal">
+
+                <!-- Left Readout & Call Controls -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="16dp"
+                    android:layout_weight="46"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/phoneDialerDisplayCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_settings_card"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <TextView
+                            android:id="@+id/txtDialedNumber"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="start"
+                            android:fontFamily="monospace"
+                            android:gravity="center"
+                            android:hint="Enter number"
+                            android:maxLines="1"
+                            android:text=""
+                            android:textColor="#FFFFFF"
+                            android:textColorHint="#66FFFFFF"
+                            android:textSize="34sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtDialerMatch"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:text="Tap digits to dial via Bluetooth"
+                            android:textColor="#CCFFFFFF"
+                            android:textSize="18sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="58dp"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnDialBackspace"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="⌫  Delete"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnDialSaveFav"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="★  Save Favorite"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnDialCall"
+                        android:layout_width="match_parent"
+                        android:layout_height="72dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_call_button"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="28dp"
+                            android:layout_height="28dp"
+                            android:contentDescription="Call"
+                            android:src="@drawable/ic_dock_phone" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:text="Call"
+                            android:textColor="#FFFFFF"
+                            android:textSize="24sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Right Oversized 3x4 Car Keypad -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="54"
+                    android:orientation="vertical">
+
+                    <!-- Row 1: 1 2 3 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginBottom="10dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/btnKey1"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" " android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKey2"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ABC" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKey3"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="DEF" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 2: 4 5 6 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginBottom="10dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/btnKey4"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="4" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GHI" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKey5"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="5" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="JKL" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKey6"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="6" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MNO" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 3: 7 8 9 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginBottom="10dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/btnKey7"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="7" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PQRS" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKey8"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="8" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="TUV" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKey9"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="9" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="WXYZ" android:textColor="#99FFFFFF" android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 4: * 0/+ # -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/btnKeyStar"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="*" android:textColor="#FFFFFF" android:textSize="32sp" android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKey0"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="+" android:textColor="#99FFFFFF" android:textSize="13sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btnKeyHash"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="#" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- TAB 2: FAVORITES (3-Column Speed-Dial Grid) -->
+            <LinearLayout
+                android:id="@+id/panelPhoneFavorites"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Tap any favorite to call immediately · Long-press to remove"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/btnAddFavorite"
+                        android:layout_width="wrap_content"
+                        android:layout_height="46dp"
+                        android:background="@drawable/bg_pill_active"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="18dp"
+                        android:text="+  Add Favorite"
+                        android:textColor="#1E1B4B"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtFavoritesEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="40dp"
+                    android:text="No favorites saved yet · Star any contact in Phonebook or tap + Add Favorite"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="18sp"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerPhoneFavorites"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+
+            <!-- TAB 3: PHONEBOOK (Searchable Contacts) -->
+            <LinearLayout
+                android:id="@+id/panelPhoneContacts"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/editContactSearch"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="10dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:hint="Search name or phone number..."
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:paddingHorizontal="16dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#80FFFFFF"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        android:id="@+id/btnContactsGrantPerm"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="10dp"
+                        android:background="@drawable/bg_pill_active"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="16dp"
+                        android:text="Sync Contacts"
+                        android:textColor="#1E1B4B"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/btnContactsAddCustom"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="16dp"
+                        android:text="+  Add Contact"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtContactsEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="40dp"
+                    android:text="No contacts found yet"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="18sp"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerPhoneContacts"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+
+            <!-- TAB 4: RECENT CALLS -->
+            <LinearLayout
+                android:id="@+id/panelPhoneRecents"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Tap any recent call to redial immediately via Bluetooth"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/btnRecentsGrantPerm"
+                        android:layout_width="wrap_content"
+                        android:layout_height="46dp"
+                        android:background="@drawable/bg_pill_active"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="16dp"
+                        android:text="Load Call Log"
+                        android:textColor="#1E1B4B"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtRecentsEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="40dp"
+                    android:text="No recent calls yet · Calls placed from this launcher appear here automatically"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="18sp"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerPhoneRecents"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
 </FrameLayout>
 `;
 
@@ -6175,6 +8069,17 @@ ${[0, 1, 2, 3, 4, 5, 6]
 </shape>
 `,
     },
+    {
+      path: 'app/src/main/res/drawable/bg_call_button.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#10B981" />
+    <stroke android:width="1dp" android:color="#40FFFFFF" />
+    <corners android:radius="14dp" />
+</shape>
+`,
+    },
   ];
 
   const iconFill = palette.textPrimary;
@@ -6288,6 +8193,10 @@ Custom automotive Android Home Launcher built for **1280×720 landscape car head
     {
       path: `app/src/main/java/${pkgPath}/AudioVisualizerView.kt`,
       content: audioVisualizerViewKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/PhoneBookManager.kt`,
+      content: phoneBookManagerKt,
     },
     {
       path: 'app/src/main/res/xml/update_file_paths.xml',
