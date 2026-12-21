@@ -2787,8 +2787,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_PENDING_UPDATE_VERSION = "launcher_pending_update_version"
         private const val KEY_AUDIO_PERM_ASKED = "launcher_audio_perm_asked"
         private const val KEY_BT_PERM_ASKED = "launcher_bt_perm_asked"
+        private const val KEY_BT_CUSTOM_NAME_PREFIX = "launcher_bt_custom_name_"
         private const val KEY_PHONE_PERMS_ASKED = "launcher_phone_perms_asked"
-        private const val REQ_PHONE_PERMS = 1003
+        private const val REQ_PHONE_PERMS = 1005
         private const val REQ_CALL_PERM = 1004
         private const val KEY_NAV_LAUNCH_MODE = "launcher_nav_launch_mode"
         private const val NAV_MODE_IN_CARD = "in_card"
@@ -2926,8 +2927,10 @@ ${kotlinThemePresets}
     private var selectedIconPickerSlot = 0
     private var isCoMapsPipActive = false
     private val btConnectedDevices = LinkedHashMap<String, String>()
+    private var btProxyDeviceAddress: String? = null
     private var btProxyDeviceName: String? = null
     private var btProxyQueryPending = false
+    private var lastConnectedDeviceAddress: String? = null
     private var lastConnectedPhoneName: String? = null
     private var showingRadioSource = false
     private val bgSwitchHandler = Handler(Looper.getMainLooper())
@@ -2960,7 +2963,8 @@ ${kotlinThemePresets}
             @Suppress("DEPRECATION")
             val device = intent?.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
             val addr = device?.address
-            val devName = readBluetoothDeviceName(device)
+            val extraName = intent?.getStringExtra(BluetoothDevice.EXTRA_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+            val devName = readBluetoothDeviceName(device) ?: extraName
             when (intent?.action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     if (addr != null) {
@@ -2970,15 +2974,23 @@ ${kotlinThemePresets}
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     if (addr != null) {
                         val removedName = btConnectedDevices.remove(addr)
-                        if (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName)) {
+                        if (btProxyDeviceAddress == addr ||
+                            (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName))
+                        ) {
+                            btProxyDeviceAddress = null
                             btProxyDeviceName = null
                         }
                     }
                 }
                 BluetoothDevice.ACTION_NAME_CHANGED,
                 "android.bluetooth.device.action.ALIAS_CHANGED" -> {
-                    if (addr != null && !devName.isNullOrEmpty() && btConnectedDevices.containsKey(addr)) {
-                        btConnectedDevices[addr] = devName
+                    if (addr != null && !devName.isNullOrEmpty()) {
+                        if (btConnectedDevices.containsKey(addr) || addr == btProxyDeviceAddress || addr == lastConnectedDeviceAddress) {
+                            btConnectedDevices[addr] = devName
+                        }
+                        if (btProxyDeviceAddress == addr || (btProxyDeviceAddress == null && btProxyDeviceName != null)) {
+                            btProxyDeviceName = devName
+                        }
                     }
                 }
                 BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> {
@@ -2987,7 +2999,10 @@ ${kotlinThemePresets}
                         btConnectedDevices[addr] = devName ?: btConnectedDevices[addr].orEmpty()
                     } else if (state == BluetoothAdapter.STATE_DISCONNECTED && addr != null) {
                         val removedName = btConnectedDevices.remove(addr)
-                        if (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName)) {
+                        if (btProxyDeviceAddress == addr ||
+                            (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName))
+                        ) {
+                            btProxyDeviceAddress = null
                             btProxyDeviceName = null
                         }
                     }
@@ -2996,6 +3011,7 @@ ${kotlinThemePresets}
                     val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF)
                     if (state != BluetoothAdapter.STATE_ON) {
                         btConnectedDevices.clear()
+                        btProxyDeviceAddress = null
                         btProxyDeviceName = null
                     }
                 }
@@ -3009,13 +3025,17 @@ ${kotlinThemePresets}
                         btConnectedDevices[addr] = devName ?: btConnectedDevices[addr].orEmpty()
                     } else if (state == BluetoothProfile.STATE_DISCONNECTED && addr != null) {
                         val removedName = btConnectedDevices.remove(addr)
-                        if (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName)) {
+                        if (btProxyDeviceAddress == addr ||
+                            (btProxyDeviceName != null && (btProxyDeviceName == devName || btProxyDeviceName == removedName))
+                        ) {
+                            btProxyDeviceAddress = null
                             btProxyDeviceName = null
                         }
                     }
                 }
             }
-            refreshBluetoothStatus()
+            refreshBluetoothStatus(forceProxyRefresh = intent?.action == BluetoothDevice.ACTION_NAME_CHANGED ||
+                intent?.action == "android.bluetooth.device.action.ALIAS_CHANGED")
         }
     }
 
@@ -3206,8 +3226,12 @@ ${kotlinThemePresets}
             addAction("android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED")
         }
         try {
-            registerReceiver(btReceiver, btFilter)
+            ContextCompat.registerReceiver(this, btReceiver, btFilter, ContextCompat.RECEIVER_EXPORTED)
         } catch (_: Exception) {
+            try {
+                registerReceiver(btReceiver, btFilter)
+            } catch (_: Exception) {
+            }
         }
         setupLauncherSettingsOverlay()
         setupMaterialIconPickerOverlay()
@@ -3254,10 +3278,17 @@ ${kotlinThemePresets}
         cancelPendingReturnHome()
         mapView.onResume()
         mediaVisualizer.onHostResume()
-        refreshBluetoothStatus()
+        refreshBluetoothStatus(forceProxyRefresh = true)
         refreshPipHintUi()
         if (appDrawerOverlay.visibility == View.VISIBLE) {
             refreshAppDrawerApps()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            refreshBluetoothStatus(forceProxyRefresh = true)
         }
     }
 
@@ -3310,13 +3341,42 @@ ${kotlinThemePresets}
     private fun readBluetoothDeviceName(device: BluetoothDevice?): String? {
         if (device == null) return null
         return try {
-            val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                device.alias?.trim()
+            val publicAlias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    device.alias?.trim()?.takeIf { it.isNotEmpty() }
+                } catch (_: Throwable) {
+                    null
+                }
             } else {
                 null
             }
-            val raw = if (!alias.isNullOrEmpty()) alias else device.name?.trim()
-            raw?.takeIf { it.isNotEmpty() }
+            if (publicAlias != null) return publicAlias
+
+            // Android 10 (API 29 / UIS8581A) and earlier store custom Bluetooth renames
+            // in hidden getAlias() / getAliasName() methods instead of public device.alias
+            val hiddenAlias = try {
+                (device.javaClass.getMethod("getAlias").invoke(device) as? String)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                null
+            }
+            if (hiddenAlias != null) return hiddenAlias
+
+            val rawName = try {
+                device.name?.trim()?.takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                null
+            }
+
+            val hiddenAliasName = try {
+                (device.javaClass.getMethod("getAliasName").invoke(device) as? String)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && !it.equals(device.address, ignoreCase = true) }
+            } catch (_: Throwable) {
+                null
+            }
+            hiddenAliasName ?: rawName
         } catch (_: SecurityException) {
             null
         } catch (_: Throwable) {
@@ -3339,16 +3399,23 @@ ${kotlinThemePresets}
             "bt_connect_device_name",
             "bt_connected_device_name",
             "bt_device_name",
+            "bt_alias",
+            "bt_phone_name",
+            "bt_connect_name",
             "hcn_bt_connect_name",
+            "hcn_bt_alias",
             "hcn_bt_name",
             "bluetooth_connected_name",
             "car_bt_name",
-            "syu_bt_phone_name"
+            "syu_bt_phone_name",
+            "syu_bt_name",
+            "goc_bt_name"
         )
         for (key in settingKeys) {
             val v = try {
                 Settings.System.getString(contentResolver, key)
                     ?: Settings.Global.getString(contentResolver, key)
+                    ?: Settings.Secure.getString(contentResolver, key)
             } catch (_: Throwable) {
                 null
             }?.trim()
@@ -3407,7 +3474,9 @@ ${kotlinThemePresets}
             val listener = object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
                     var foundPhone: String? = null
+                    var foundPhoneAddr: String? = null
                     var foundAny: String? = null
+                    var foundAnyAddr: String? = null
                     try {
                         for (dev in proxy.connectedDevices) {
                             val name = readBluetoothDeviceName(dev)
@@ -3415,8 +3484,10 @@ ${kotlinThemePresets}
                                 btConnectedDevices[dev.address] = name
                                 if (isPhoneBluetoothDevice(dev) && foundPhone == null) {
                                     foundPhone = name
+                                    foundPhoneAddr = dev.address
                                 } else if (foundAny == null) {
                                     foundAny = name
+                                    foundAnyAddr = dev.address
                                 }
                             }
                         }
@@ -3428,9 +3499,11 @@ ${kotlinThemePresets}
                         }
                     }
                     val chosen = foundPhone ?: foundAny
+                    val chosenAddr = foundPhoneAddr ?: foundAnyAddr
                     if (chosen != null) {
+                        btProxyDeviceAddress = chosenAddr
                         btProxyDeviceName = chosen
-                        runOnUiThread { applyBtStatusUi(true, chosen) }
+                        runOnUiThread { applyBtStatusUi(true, chosen, chosenAddr) }
                     }
                     remaining--
                     if (remaining <= 0) btProxyQueryPending = false
@@ -3453,11 +3526,69 @@ ${kotlinThemePresets}
         }
     }
 
-    private fun applyBtStatusUi(connected: Boolean, phoneName: String?) {
+    private fun getCustomBtDeviceName(deviceAddress: String?): String? {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!deviceAddress.isNullOrBlank()) {
+            val byAddr = prefs.getString(KEY_BT_CUSTOM_NAME_PREFIX + deviceAddress, null)?.trim()
+            if (!byAddr.isNullOrEmpty()) return byAddr
+        }
+        return prefs.getString(KEY_BT_CUSTOM_NAME_PREFIX + "default", null)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun showRenameConnectedPhoneDialog() {
+        val addrKey = lastConnectedDeviceAddress ?: "default"
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val currentDisplayed = lastConnectedPhoneName.orEmpty()
+        val density = resources.displayMetrics.density
+        val pad = (18f * density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (12f * density).toInt(), pad, 0)
+        }
+        val input = EditText(this).apply {
+            hint = "Display name for this phone"
+            setText(currentDisplayed)
+            setSelection(text.length)
+            textSize = 18f
+            setSingleLine(true)
+        }
+        box.addView(input)
+        AlertDialog.Builder(this)
+            .setTitle("Connected Phone Name")
+            .setMessage("Override the displayed name for this phone, or tap Auto to use Bluetooth name.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val custom = input.text?.toString()?.trim().orEmpty()
+                if (custom.isEmpty()) {
+                    prefs.edit()
+                        .remove(KEY_BT_CUSTOM_NAME_PREFIX + addrKey)
+                        .remove(KEY_BT_CUSTOM_NAME_PREFIX + "default")
+                        .apply()
+                } else {
+                    prefs.edit()
+                        .putString(KEY_BT_CUSTOM_NAME_PREFIX + addrKey, custom)
+                        .apply()
+                }
+                refreshBluetoothStatus(forceProxyRefresh = true)
+            }
+            .setNeutralButton("Use Auto BT Name") { _, _ ->
+                prefs.edit()
+                    .remove(KEY_BT_CUSTOM_NAME_PREFIX + addrKey)
+                    .remove(KEY_BT_CUSTOM_NAME_PREFIX + "default")
+                    .apply()
+                refreshBluetoothStatus(forceProxyRefresh = true)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun applyBtStatusUi(connected: Boolean, phoneName: String?, deviceAddress: String? = null) {
         imgBtStatusIcon?.setImageResource(
             if (connected) R.drawable.ic_bt_connected else R.drawable.ic_bt_disconnected
         )
-        val cleanName = phoneName?.trim()?.takeIf { it.isNotEmpty() }
+        lastConnectedDeviceAddress = if (connected) deviceAddress else null
+        val customOverride = if (connected) getCustomBtDeviceName(deviceAddress) else null
+        val cleanName = (customOverride ?: phoneName)?.trim()?.takeIf { it.isNotEmpty() }
         lastConnectedPhoneName = if (connected) (cleanName ?: "Bluetooth Phone") else null
         if (::txtPhoneConnectedSub.isInitialized) {
             txtPhoneConnectedSub.text = if (lastConnectedPhoneName != null) {
@@ -3484,7 +3615,7 @@ ${kotlinThemePresets}
     }
 
     @SuppressLint("MissingPermission")
-    private fun refreshBluetoothStatus() {
+    private fun refreshBluetoothStatus(forceProxyRefresh: Boolean = false) {
         val mediaState = MediaMonitorService.currentState
         val btMediaActive = !mediaState.isRadio && (
             mediaState.isPlaying ||
@@ -3494,12 +3625,34 @@ ${kotlinThemePresets}
 
         var connected = btMediaActive || btConnectedDevices.isNotEmpty()
         var phoneName: String? = null
+        var phoneAddr: String? = null
         var fallbackDeviceName: String? = null
+        var fallbackDeviceAddr: String? = null
 
         try {
             @Suppress("DEPRECATION")
             val adapter = BluetoothAdapter.getDefaultAdapter()
             if (adapter != null && adapter.isEnabled) {
+                // 0. Always re-read live alias/name for any tracked addresses so renames take effect immediately
+                for (trackedAddr in btConnectedDevices.keys.toList()) {
+                    try {
+                        val fresh = readBluetoothDeviceName(adapter.getRemoteDevice(trackedAddr))
+                        if (fresh != null) {
+                            btConnectedDevices[trackedAddr] = fresh
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+                btProxyDeviceAddress?.let { proxyAddr ->
+                    try {
+                        val fresh = readBluetoothDeviceName(adapter.getRemoteDevice(proxyAddr))
+                        if (fresh != null) {
+                            btProxyDeviceName = fresh
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+
                 // 1. Check bonded devices using hidden isConnected() (works even if phone connected before launcher started)
                 val bonded = try {
                     adapter.bondedDevices.orEmpty()
@@ -3519,14 +3672,25 @@ ${kotlinThemePresets}
                             btConnectedDevices[dev.address] = name
                             if (isPhoneBluetoothDevice(dev) && phoneName == null) {
                                 phoneName = name
+                                phoneAddr = dev.address
                             } else if (fallbackDeviceName == null) {
                                 fallbackDeviceName = name
+                                fallbackDeviceAddr = dev.address
                             }
                         }
                     } else if (isDevConnected == false) {
                         val removedName = btConnectedDevices.remove(dev.address)
-                        if (btProxyDeviceName != null && btProxyDeviceName == removedName) {
+                        if (btProxyDeviceAddress == dev.address ||
+                            (btProxyDeviceName != null && btProxyDeviceName == removedName)
+                        ) {
+                            btProxyDeviceAddress = null
                             btProxyDeviceName = null
+                        }
+                    } else if (btConnectedDevices.containsKey(dev.address)) {
+                        // Even if isConnected() is unavailable on this ROM, keep the cached name fresh
+                        val name = readBluetoothDeviceName(dev)
+                        if (name != null) {
+                            btConnectedDevices[dev.address] = name
                         }
                     }
                 }
@@ -3556,21 +3720,29 @@ ${kotlinThemePresets}
                     }
                 }
 
-                // 3. Query live profile proxies asynchronously if connected (or BT enabled) and name not yet known
-                if (phoneName == null && fallbackDeviceName == null) {
+                // 3. Query live profile proxies asynchronously if name not yet known or forced on resume/focus
+                if (forceProxyRefresh || (phoneName == null && fallbackDeviceName == null)) {
                     queryConnectedBluetoothProxies(adapter)
                 }
             } else {
                 btConnectedDevices.clear()
+                btProxyDeviceAddress = null
                 btProxyDeviceName = null
             }
         } catch (_: SecurityException) {
         } catch (_: Throwable) {
         }
 
-        // 4. Fall back to broadcast-tracked device names or cached proxy name
-        val broadcastName = btConnectedDevices.values.firstOrNull { it.isNotBlank() }
-        var resolvedName = phoneName ?: fallbackDeviceName ?: broadcastName ?: (if (connected) btProxyDeviceName else null)
+        // 4. Fall back to live-refreshed broadcast-tracked device names or proxy name
+        val trackedEntry = btConnectedDevices.entries.firstOrNull { it.value.isNotBlank() }
+        var resolvedName = phoneName
+            ?: fallbackDeviceName
+            ?: trackedEntry?.value
+            ?: (if (connected) btProxyDeviceName else null)
+        val resolvedAddr = phoneAddr
+            ?: fallbackDeviceAddr
+            ?: trackedEntry?.key
+            ?: (if (connected) btProxyDeviceAddress else null)
 
         // 5. Fallback for head units where the MCU Bluetooth chip manages pairing outside Android BluetoothAdapter
         if (!connected && isHeadUnitMcuBtConnected()) {
@@ -3580,7 +3752,7 @@ ${kotlinThemePresets}
             resolvedName = readHeadUnitMcuBtName()
         }
 
-        applyBtStatusUi(connected, resolvedName)
+        applyBtStatusUi(connected, resolvedName, resolvedAddr)
     }
 
     private fun updateClockAndDate() {
@@ -5108,6 +5280,7 @@ ${kotlinThemePresets}
         }
         phoneOverlay.visibility = View.VISIBLE
         selectPhoneTab(initialTab)
+        refreshBluetoothStatus(forceProxyRefresh = true)
         requestPhoneReadPermissionsIfFirstOpen()
         reloadPhoneData()
     }
@@ -5320,6 +5493,11 @@ ${kotlinThemePresets}
         findViewById<View>(R.id.btnPhoneBtSettings).setOnClickListener {
             phoneOverlay.visibility = View.GONE
             launchBluetoothConnectionApp()
+        }
+        txtPhoneConnectedSub.setOnClickListener {
+            if (lastConnectedPhoneName != null) {
+                showRenameConnectedPhoneDialog()
+            }
         }
 
         tabPhoneDialer.setOnClickListener { selectPhoneTab("dialer") }
