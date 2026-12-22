@@ -2698,6 +2698,10 @@ import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -2727,10 +2731,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -2778,6 +2783,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_DOCK_ICON_PREFIX = "dock_slot_icon_"
         private const val KEY_USE_MPH = "launcher_use_mph"
         private const val KEY_SHOW_MAP = "launcher_show_map"
+        private const val KEY_LAST_LAT = "launcher_last_lat"
+        private const val KEY_LAST_LON = "launcher_last_lon"
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
         private const val KEY_HOME_LAYOUT = "launcher_home_layout"
         private const val LAYOUT_CLASSIC = "classic"
@@ -2914,6 +2921,8 @@ ${kotlinThemePresets}
     private lateinit var dockButtons: List<ImageButton>
 
     private var carMarker: Marker? = null
+    private var mapNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastSavedCoordsMs = 0L
     private var lastLocation: Location? = null
     private var locationManager: LocationManager? = null
     private val uiScope = CoroutineScope(Dispatchers.Main + Job())
@@ -3041,7 +3050,7 @@ ${kotlinThemePresets}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Configuration.getInstance().userAgentValue = packageName
+        configureOsmdroid()
         setContentView(R.layout.activity_main)
 
         appWidgetManager = AppWidgetManager.getInstance(this)
@@ -3191,12 +3200,12 @@ ${kotlinThemePresets}
         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
         applyCarGraphic()
         applyHomeLayout()
+        setupLeftCard()
         syncLeftCardVisibility()
         if (prefs.contains(KEY_THEME_ID)) {
             applyColorTheme(currentThemeId)
         }
         updateClockAndDate()
-        setupLeftCard()
         setupWidgetHost()
         setupMediaControls()
         setupCustomizableDock()
@@ -3277,6 +3286,9 @@ ${kotlinThemePresets}
         super.onResume()
         cancelPendingReturnHome()
         mapView.onResume()
+        if (showMapCard) {
+            mapView.post { refreshInCardMapTiles() }
+        }
         mediaVisualizer.onHostResume()
         refreshBluetoothStatus(forceProxyRefresh = true)
         refreshPipHintUi()
@@ -3300,6 +3312,15 @@ ${kotlinThemePresets}
 
     override fun onDestroy() {
         cancelPendingReturnHome()
+        try {
+            mapNetworkCallback?.let { cb ->
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+            mapNetworkCallback = null
+        } catch (_: Throwable) {
+        }
+        try { mapView.onDetach() } catch (_: Throwable) {}
         try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
         try { dtmfTone?.release() } catch (_: Throwable) {}
@@ -3765,12 +3786,49 @@ ${kotlinThemePresets}
         txtWeekday.text = SimpleDateFormat("EEEE", Locale.getDefault()).format(now)
     }
 
+    private fun configureOsmdroid() {
+        try {
+            val osmConfig = Configuration.getInstance()
+            osmConfig.load(applicationContext, getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE))
+            // Use app-internal persistent storage so Android 10+ Scoped Storage never blocks tile caching
+            val baseDir = File(filesDir, "osmdroid").apply { mkdirs() }
+            val tileDir = File(baseDir, "tiles").apply { mkdirs() }
+            osmConfig.osmdroidBasePath = baseDir
+            osmConfig.osmdroidTileCache = tileDir
+            osmConfig.userAgentValue = "ZA001CarLauncher/1.0 (Android; \$packageName)"
+            // Keep up to 250 MB of driven areas cached locally for 30 days for offline car use
+            osmConfig.tileFileSystemCacheMaxBytes = 250L * 1024L * 1024L
+            osmConfig.tileFileSystemCacheTrimBytes = 200L * 1024L * 1024L
+            osmConfig.expirationOverrideDuration = 30L * 24L * 60L * 60L * 1000L
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun refreshInCardMapTiles() {
+        try {
+            mapView.setUseDataConnection(true)
+            mapView.tileProvider.clearTileCache()
+            mapView.invalidate()
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun syncLeftCardVisibility() {
         val mapVis = if (showMapCard) View.VISIBLE else View.GONE
         mapView.visibility = mapVis
         btnBackToCarView.visibility = mapVis
         btnOpenCoMapsFull.visibility = mapVis
         txtLeftCardHint.visibility = if (showMapCard) View.GONE else View.VISIBLE
+        if (showMapCard) {
+            try {
+                mapView.onResume()
+                mapView.setUseDataConnection(true)
+                mapView.post {
+                    refreshInCardMapTiles()
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun showInCardMap() {
@@ -3842,10 +3900,59 @@ ${kotlinThemePresets}
     }
 
     private fun setupLeftCard() {
-        mapView.setTileSource(TileSourceFactory.MAPNIK)
+        val cartoVoyager = XYTileSource(
+            "CartoVoyager",
+            0,
+            19,
+            256,
+            ".png",
+            arrayOf(
+                "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://d.basemaps.cartocdn.com/rastertiles/voyager/"
+            )
+        )
+        mapView.setTileSource(cartoVoyager)
+        mapView.setUseDataConnection(true)
+        mapView.isTilesScaledToDpi = true
         mapView.setMultiTouchControls(true)
-        mapView.controller.setZoom(15.5)
-        mapView.controller.setCenter(GeoPoint(37.7749, -122.4194))
+        try {
+            mapView.overlayManager.tilesOverlay.loadingBackgroundColor = Color.parseColor("#161B2E")
+            mapView.overlayManager.tilesOverlay.loadingLineColor = Color.parseColor("#2A3352")
+        } catch (_: Throwable) {
+        }
+        mapView.controller.setZoom(16.0)
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedLat = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull()
+        val savedLon = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull()
+        val startPt = if (savedLat != null && savedLon != null) {
+            GeoPoint(savedLat, savedLon)
+        } else {
+            GeoPoint(37.7749, -122.4194)
+        }
+        mapView.controller.setCenter(startPt)
+
+        // Automatically reload map tiles when Wi-Fi or phone hotspot connects after car boot
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    runOnUiThread {
+                        if (showMapCard) {
+                            refreshInCardMapTiles()
+                        }
+                    }
+                }
+            }
+            cm?.registerNetworkCallback(req, cb)
+            mapNetworkCallback = cb
+        } catch (_: Throwable) {
+        }
 
         // Corner button shown ONLY on the map view to return directly to the clean Car & Speed card
         btnBackToCarView.setOnClickListener {
@@ -5960,9 +6067,38 @@ ${kotlinThemePresets}
     private fun startGpsUpdates() {
         try {
             locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val bestLast = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER
+            ).mapNotNull { provider ->
+                try {
+                    locationManager?.getLastKnownLocation(provider)
+                } catch (_: Throwable) {
+                    null
+                }
+            }.maxByOrNull { it.time }
+            if (bestLast != null) {
+                lastLocation = bestLast
+                val pt = GeoPoint(bestLast.latitude, bestLast.longitude)
+                mapView.controller.setCenter(pt)
+                updateMapVehicleMarker(pt)
+                mapView.invalidate()
+            }
             locationManager?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this)
         } catch (_: Throwable) {
         }
+    }
+
+    private fun updateMapVehicleMarker(pt: GeoPoint) {
+        if (carMarker == null) {
+            carMarker = Marker(mapView).apply {
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                title = "Vehicle"
+            }
+            mapView.overlays.add(carMarker)
+        }
+        carMarker?.position = pt
     }
 
     override fun onRequestPermissionsResult(
@@ -6008,17 +6144,25 @@ ${kotlinThemePresets}
         val rawSpeed = if (useMph) location.speed * 2.23694f else location.speed * 3.6f
         val spdInt = rawSpeed.toInt()
         txtSpeed.text = spdInt.toString()
-        val pt = GeoPoint(location.latitude, location.longitude)
-        mapView.controller.animateTo(pt)
-        if (carMarker == null) {
-            carMarker = Marker(mapView).apply {
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                title = "Vehicle"
-            }
-            mapView.overlays.add(carMarker)
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSavedCoordsMs > 30_000L) {
+            lastSavedCoordsMs = nowMs
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LAST_LAT, location.latitude.toString())
+                .putString(KEY_LAST_LON, location.longitude.toString())
+                .apply()
         }
-        carMarker?.position = pt
-        mapView.invalidate()
+        val pt = GeoPoint(location.latitude, location.longitude)
+        if (mapView.visibility == View.VISIBLE) {
+            mapView.controller.animateTo(pt)
+        } else {
+            mapView.controller.setCenter(pt)
+        }
+        updateMapVehicleMarker(pt)
+        if (mapView.visibility == View.VISIBLE) {
+            mapView.invalidate()
+        }
     }
 
     @Deprecated("Deprecated in Java")
