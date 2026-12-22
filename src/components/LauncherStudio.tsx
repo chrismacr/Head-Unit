@@ -35,6 +35,13 @@ import {
   PhoneOutgoing,
   PhoneIncoming,
   PhoneMissed,
+  Sun,
+  CloudSun,
+  CloudRain,
+  RefreshCw,
+  Calendar,
+  Gauge,
+  MoreVertical,
 } from 'lucide-react';
 import {
   LauncherProjectConfig,
@@ -388,6 +395,15 @@ export default function LauncherStudio({
   const [simUpdateStatus, setSimUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'ready'>('idle');
   const [simBtConnectedDevice, setSimBtConnectedDevice] = useState<string | null>('My Phone');
   const [simSpeed, setSimSpeed] = useState<number>(0);
+  const [simHomePage, setSimHomePage] = useState<0 | 1>(0);
+  const [simSwipeStartX, setSimSwipeStartX] = useState<number | null>(null);
+  const [simWeatherUseF, setSimWeatherUseF] = useState<boolean>(true);
+  const [simWeatherUpdatedLabel, setSimWeatherUpdatedLabel] = useState<string>('Updated just now');
+  const [simWeatherRefreshing, setSimWeatherRefreshing] = useState<boolean>(false);
+  const [simWeatherIdx, setSimWeatherIdx] = useState<number>(0);
+  const [simWidgetTop, setSimWidgetTop] = useState<'empty' | 'navradio' | 'spotify' | 'calendar' | 'obd'>('empty');
+  const [simWidgetBottom, setSimWidgetBottom] = useState<'empty' | 'navradio' | 'spotify' | 'calendar' | 'obd'>('empty');
+  const [simWidgetPickerSlot, setSimWidgetPickerSlot] = useState<'top' | 'bottom' | null>(null);
   const [showColorsXmlInput, setShowColorsXmlInput] = useState<boolean>(false);
   const [colorsXmlPaste, setColorsXmlPaste] = useState<string>('');
   const [colorMatchStatus, setColorMatchStatus] = useState<string | null>(null);
@@ -793,7 +809,7 @@ export default function LauncherStudio({
             Stock-Style 1280×720 UIS8581A Car Launcher Builder
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
-            Cobalt-violet frosted glass cards, speedometer/CoMaps hero panel, clock + Bluetooth phone card with built-in Dialer &amp; Phonebook, media card with top BT Music &amp; Radio buttons, 7 customizable bottom dock icons, and Launcher Options inside the App Drawer.
+            Cobalt-violet frosted glass cards, 2-page swipeable home screen (Primary Cockpit + Live GPS Weather &amp; Android Widget slots), clock + Bluetooth phone card with built-in Dialer &amp; Phonebook, media card with top BT Music &amp; Radio buttons, 7 customizable bottom dock icons, and Launcher Options inside the App Drawer.
           </p>
         </div>
 
@@ -812,10 +828,10 @@ export default function LauncherStudio({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white font-display">
-              Interactive 1280×720 Head Unit Preview (Stock Layout Match)
+              Interactive 1280×720 Head Unit Preview (2-Page Swipeable Home)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click the speedometer card, swipe the media card to switch BT Music / NavRadio+, or test any bottom dock icon.
+              Swipe horizontally or tap the page dots below the cards to jump between Dashboard (Page 1) and Live GPS Weather &amp; Android Widgets (Page 2).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -909,6 +925,9 @@ export default function LauncherStudio({
                   setSimSettingsOpen(false);
                   setSimDrawerOpen(false);
                   setSimBtAppOpen(false);
+                  setSimPhoneOpen(false);
+                  setSimWidgetPickerSlot(null);
+                  setSimHomePage(0);
                 }}
                 className="opacity-85 hover:opacity-100 cursor-pointer"
               >
@@ -922,6 +941,9 @@ export default function LauncherStudio({
                   setSimSettingsOpen(false);
                   setSimDrawerOpen(false);
                   setSimBtAppOpen(false);
+                  setSimPhoneOpen(false);
+                  setSimWidgetPickerSlot(null);
+                  setSimHomePage(0);
                 }}
                 className="opacity-85 hover:opacity-100 cursor-pointer"
               >
@@ -937,8 +959,29 @@ export default function LauncherStudio({
             </div>
           </div>
 
-          {/* MAIN HOME WORKSPACE: 3-Column Frosted Card Area */}
-          <div className="relative z-10 flex-1 flex gap-3 sm:gap-4 px-4 sm:px-5 pb-3 min-h-0 min-w-0">
+          {/* TWO-PAGE SWIPEABLE HOME WORKSPACE */}
+          <div
+            onPointerDown={(e) => setSimSwipeStartX(e.clientX)}
+            onPointerUp={(e) => {
+              if (simSwipeStartX !== null) {
+                const dx = e.clientX - simSwipeStartX;
+                if (dx < -55 && simHomePage === 0) setSimHomePage(1);
+                if (dx > 55 && simHomePage === 1) setSimHomePage(0);
+              }
+              setSimSwipeStartX(null);
+            }}
+            onPointerCancel={() => setSimSwipeStartX(null)}
+            className="relative z-10 flex-1 overflow-hidden min-h-0 min-w-0"
+          >
+            <div
+              style={{
+                transform: `translateX(${simHomePage === 0 ? '0%' : '-50%'})`,
+                transition: 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
+              }}
+              className="w-[200%] h-full flex"
+            >
+          {/* PAGE 1: Primary 3-Column Frosted Card Area */}
+          <div className="w-1/2 h-full flex gap-3 sm:gap-4 px-4 sm:px-5 pb-1 min-h-0 min-w-0 shrink-0">
             {/* SPEED / CAR / MAP HERO COLUMN (Left in Classic · Middle in Center Speed) */}
             <div
               className={`w-[35%] flex flex-col gap-2.5 sm:gap-3 min-h-0 shrink-0 ${
@@ -1331,6 +1374,388 @@ export default function LauncherStudio({
               <div className="flex-[28] min-h-0" />
             </div>
           </div>
+
+          {/* PAGE 2: Live GPS Weather Hero (38%) + Two Wide Android Widget Slots (62%) */}
+          {(() => {
+            const sampleWeathers = [
+              {
+                city: 'Austin',
+                tempC: 22,
+                feelsC: 23,
+                highC: 26,
+                lowC: 15,
+                condition: 'Partly Cloudy',
+                humidity: 48,
+                windKmh: 14,
+                kind: 'partly' as const,
+                hourly: [
+                  { time: '2 PM', tempC: 24, pop: 10, kind: 'sun' as const },
+                  { time: '5 PM', tempC: 25, pop: 15, kind: 'partly' as const },
+                  { time: '8 PM', tempC: 20, pop: 20, kind: 'partly' as const },
+                  { time: '11 PM', tempC: 17, pop: 0, kind: 'partly' as const },
+                ],
+              },
+              {
+                city: 'Seattle',
+                tempC: 12,
+                feelsC: 10,
+                highC: 14,
+                lowC: 8,
+                condition: 'Light Rain',
+                humidity: 82,
+                windKmh: 19,
+                kind: 'rain' as const,
+                hourly: [
+                  { time: '2 PM', tempC: 12, pop: 75, kind: 'rain' as const },
+                  { time: '5 PM', tempC: 11, pop: 60, kind: 'rain' as const },
+                  { time: '8 PM', tempC: 10, pop: 40, kind: 'partly' as const },
+                  { time: '11 PM', tempC: 9, pop: 25, kind: 'partly' as const },
+                ],
+              },
+            ];
+            const w = sampleWeathers[simWeatherIdx % sampleWeathers.length];
+            const fmtT = (c: number) =>
+              `${Math.round(simWeatherUseF ? (c * 9) / 5 + 32 : c)}°`;
+            const fmtW = (kmh: number) =>
+              simWeatherUseF
+                ? `${Math.round(kmh * 0.621371)} mph`
+                : `${Math.round(kmh)} km/h`;
+            const renderWeatherIcon = (kind: 'sun' | 'partly' | 'rain', cls: string) =>
+              kind === 'sun' ? (
+                <Sun className={`${cls} text-yellow-300`} />
+              ) : kind === 'rain' ? (
+                <CloudRain className={`${cls} text-sky-300`} />
+              ) : (
+                <CloudSun className={`${cls} text-slate-100`} />
+              );
+
+            const renderWidgetCard = (
+              slotName: 'top' | 'bottom',
+              kind: 'empty' | 'navradio' | 'spotify' | 'calendar' | 'obd'
+            ) => (
+              <div
+                style={{
+                  backgroundColor: `${palette.cardBg}58`,
+                  borderColor: `${palette.border}44`,
+                }}
+                className="flex-1 rounded-2xl border backdrop-blur-md relative overflow-hidden min-h-0 flex flex-col justify-center"
+              >
+                {kind === 'empty' ? (
+                  <button
+                    type="button"
+                    onClick={() => setSimWidgetPickerSlot(slotName)}
+                    className="w-full h-full flex flex-col items-center justify-center gap-1.5 px-4 text-center hover:bg-white/5 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-6 h-6 sm:w-7 sm:h-7 text-white/85" />
+                    <span className="text-sm sm:text-base font-bold text-white">
+                      {slotName === 'top' ? 'Add Android Widget' : 'Add Second Widget'}
+                    </span>
+                    <span className="text-[11px] sm:text-xs text-white/70">
+                      Tap to place Spotify, NavRadio+, Calendar, or any installed widget
+                    </span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Manage widget"
+                      onClick={() => setSimWidgetPickerSlot(slotName)}
+                      className="absolute top-1.5 right-1.5 z-10 w-8 h-8 rounded-lg flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                    {kind === 'navradio' && (
+                      <div className="px-4 py-3 flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                            <Radio className="w-6 h-6 text-white" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs text-white/70 font-medium">NavRadio+ Widget</div>
+                            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white leading-tight">
+                              {currentStation.freq} MHz
+                            </div>
+                            <div className="text-xs text-white/85 truncate">{currentStation.rds}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 pr-6">
+                          {DEMO_STATIONS.slice(0, 3).map((st, idx) => (
+                            <button
+                              key={st.freq}
+                              type="button"
+                              onClick={() => setSimStationIdx(idx)}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-mono cursor-pointer transition-colors ${
+                                simStationIdx === idx
+                                  ? 'bg-white text-indigo-950 font-bold'
+                                  : 'bg-white/12 text-white/85 hover:bg-white/20'
+                              }`}
+                            >
+                              {st.freq}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {kind === 'spotify' && (
+                      <div className="px-4 py-3 flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-xl bg-emerald-500/25 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                            <Music className="w-5 h-5 text-emerald-300" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs text-white/70">Spotify Widget</div>
+                            <div className="text-base sm:text-lg font-bold text-white truncate">
+                              {currentTrack.title}
+                            </div>
+                            <div className="text-xs text-white/80 truncate">{currentTrack.artist}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 pr-6">
+                          <button
+                            type="button"
+                            onClick={() => setSimPlaying((p) => !p)}
+                            className="w-10 h-10 rounded-full bg-white text-slate-950 flex items-center justify-center cursor-pointer"
+                          >
+                            {simPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length)}
+                            className="w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <SkipForward className="w-4 h-4 fill-current" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {kind === 'calendar' && (
+                      <div className="px-4 py-3 flex items-center justify-between gap-4 pr-10">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-xl bg-sky-500/20 border border-sky-300/30 flex items-center justify-center shrink-0">
+                            <Calendar className="w-5 h-5 text-sky-200" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs text-white/70">Up Next · Today</div>
+                            <div className="text-base sm:text-lg font-bold text-white truncate">
+                              Service Drop-off &amp; Tire Rotation
+                            </div>
+                            <div className="text-xs text-white/80 tabular-nums">
+                              2:30 PM – 3:15 PM · Westside Auto
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {kind === 'obd' && (
+                      <div className="px-4 py-3 flex items-center justify-between gap-4 pr-10">
+                        <div className="flex items-center gap-3">
+                          <div className="w-11 h-11 rounded-xl bg-amber-500/20 border border-amber-300/30 flex items-center justify-center shrink-0">
+                            <Gauge className="w-5 h-5 text-amber-300" />
+                          </div>
+                          <div>
+                            <div className="text-xs text-white/70">Torque / OBD Widget</div>
+                            <div className="flex items-center gap-4 mt-0.5 text-sm sm:text-base font-bold font-mono tabular-nums text-white">
+                              <span>14.2V</span>
+                              <span className="text-white/40">·</span>
+                              <span>192°F Coolant</span>
+                              <span className="text-white/40">·</span>
+                              <span>2,150 RPM</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+
+            return (
+              <div className="w-1/2 h-full flex gap-3 sm:gap-4 px-4 sm:px-5 pb-1 min-h-0 min-w-0 shrink-0">
+                {/* LEFT 38%: Live GPS Weather Hero Card */}
+                <div
+                  style={{
+                    backgroundColor: `${palette.cardBg}58`,
+                    borderColor: `${palette.border}44`,
+                  }}
+                  className="w-[38%] h-full rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 flex flex-col justify-between min-h-0 shrink-0"
+                >
+                  {/* Top Bar: Location + °F/°C + Refresh */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm sm:text-base font-bold text-white truncate">
+                      {w.city}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSimWeatherUseF((f) => !f)}
+                        className="h-7 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-bold text-white cursor-pointer transition-colors"
+                      >
+                        {simWeatherUseF ? '°F' : '°C'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Refresh weather"
+                        onClick={() => {
+                          setSimWeatherRefreshing(true);
+                          setTimeout(() => {
+                            setSimWeatherIdx((i) => i + 1);
+                            setSimWeatherUpdatedLabel('Updated just now');
+                            setSimWeatherRefreshing(false);
+                          }, 250);
+                        }}
+                        className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer transition-colors"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${simWeatherRefreshing ? 'animate-spin' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Hero Temperature & Icon */}
+                  <div className="flex items-center gap-3 my-1">
+                    {renderWeatherIcon(w.kind, 'w-11 h-11 sm:w-14 sm:h-14 shrink-0')}
+                    <div className="min-w-0">
+                      <div className="text-4xl sm:text-5xl font-bold tabular-nums text-white leading-none">
+                        {fmtT(w.tempC)}
+                      </div>
+                      <div className="text-xs sm:text-sm font-semibold text-white/90 mt-1 truncate">
+                        {w.condition}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Unboxed Secondary Weather Metadata */}
+                  <div className="space-y-0.5">
+                    <div className="text-xs sm:text-sm font-semibold text-white/90 tabular-nums">
+                      H {fmtT(w.highC)} <span aria-hidden="true">·</span> L {fmtT(w.lowC)}
+                    </div>
+                    <div className="text-[11px] sm:text-xs text-white/75 tabular-nums truncate">
+                      Feels {fmtT(w.feelsC)} · Humidity {w.humidity}% · Wind {fmtW(w.windKmh)}
+                    </div>
+                  </div>
+
+                  {/* Hairline Divider + 4-Step Upcoming Forecast */}
+                  <div className="border-t border-white/15 pt-2.5 grid grid-cols-4 gap-1 text-center">
+                    {w.hourly.map((h) => (
+                      <div key={h.time} className="flex flex-col items-center gap-0.5">
+                        <span className="text-[10px] text-white/70 tabular-nums">{h.time}</span>
+                        {renderWeatherIcon(h.kind, 'w-4 h-4 sm:w-5 sm:h-5 my-0.5')}
+                        <span className="text-xs sm:text-sm font-bold text-white tabular-nums">
+                          {fmtT(h.tempC)}
+                        </span>
+                        <span className="text-[10px] text-sky-300 tabular-nums h-3">
+                          {h.pop >= 10 ? `${h.pop}%` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="text-[10px] text-white/55 truncate">
+                    {simWeatherUpdatedLabel} · Free Open-Meteo GPS
+                  </div>
+                </div>
+
+                {/* RIGHT 62%: Two Wide Stacked Android Widget Slots */}
+                <div className="flex-1 h-full flex flex-col gap-3 min-h-0 min-w-0">
+                  {renderWidgetCard('top', simWidgetTop)}
+                  {renderWidgetCard('bottom', simWidgetBottom)}
+                </div>
+              </div>
+            );
+          })()}
+            </div>
+          </div>
+
+          {/* PAGE INDICATOR DOTS (Click or Swipe to Switch Dashboard / Widgets Page) */}
+          <div className="relative z-10 h-5 flex items-center justify-center gap-1 shrink-0">
+            <button
+              type="button"
+              aria-label="Dashboard Page 1"
+              onClick={() => setSimHomePage(0)}
+              className="px-2.5 py-1 flex items-center justify-center cursor-pointer"
+            >
+              <span
+                className={`h-1.5 rounded-full transition-all ${
+                  simHomePage === 0 ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/65'
+                }`}
+              />
+            </button>
+            <button
+              type="button"
+              aria-label="Weather and Widgets Page 2"
+              onClick={() => setSimHomePage(1)}
+              className="px-2.5 py-1 flex items-center justify-center cursor-pointer"
+            >
+              <span
+                className={`h-1.5 rounded-full transition-all ${
+                  simHomePage === 1 ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/65'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Simulator Widget Picker Modal for Page 2 Slots */}
+          {simWidgetPickerSlot && (
+            <div className="absolute inset-0 z-30 bg-black/65 backdrop-blur-sm flex items-center justify-center p-6">
+              <div
+                style={{
+                  backgroundColor: palette.background,
+                  borderColor: `${palette.border}66`,
+                }}
+                className="w-full max-w-md rounded-2xl border p-4 space-y-3 text-white shadow-xl"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold font-display">
+                    {simWidgetPickerSlot === 'top' ? 'Top Android Widget Slot' : 'Bottom Android Widget Slot'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSimWidgetPickerSlot(null)}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-xs text-white/70">
+                  On your Android head unit this opens the system App Widget Picker. Preview sample widgets below:
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'navradio', label: 'NavRadio+ Mini' },
+                      { id: 'spotify', label: 'Spotify Player' },
+                      { id: 'calendar', label: 'Calendar Agenda' },
+                      { id: 'obd', label: 'OBD-II Gauges' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (simWidgetPickerSlot === 'top') setSimWidgetTop(item.id);
+                        else setSimWidgetBottom(item.id);
+                        setSimWidgetPickerSlot(null);
+                      }}
+                      className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-left cursor-pointer transition-colors"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (simWidgetPickerSlot === 'top') setSimWidgetTop('empty');
+                    else setSimWidgetBottom('empty');
+                    setSimWidgetPickerSlot(null);
+                  }}
+                  className="w-full py-2 rounded-xl bg-white/5 hover:bg-rose-500/25 border border-white/15 text-xs font-semibold text-white/80 hover:text-white cursor-pointer transition-colors"
+                >
+                  Clear / Remove Widget
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* BOTTOM 7-ICON-ONLY DOCK BAR (Taller bar & larger Material Icons) */}
           <div

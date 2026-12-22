@@ -2668,6 +2668,304 @@ object PhoneBookManager {
 }
 `;
 
+  const weatherServiceKt = `package ${cfg.packageId}
+
+import android.content.Context
+import android.location.Geocoder
+import android.location.Location
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import kotlin.math.roundToInt
+
+data class HourlyForecastSlot(
+    val timeLabel: String,
+    val weatherCode: Int,
+    val tempC: Double,
+    val precipChance: Int
+)
+
+data class WeatherSnapshot(
+    val temperatureC: Double,
+    val feelsLikeC: Double,
+    val highC: Double,
+    val lowC: Double,
+    val weatherCode: Int,
+    val humidityPct: Int,
+    val windKmh: Double,
+    val locationLabel: String,
+    val latitude: Double,
+    val longitude: Double,
+    val fetchedAtMs: Long,
+    val hourly: List<HourlyForecastSlot>
+)
+
+object WeatherService {
+    private const val PREFS_NAME = "za001_launcher_prefs"
+    private const val KEY_WEATHER_CACHE = "launcher_weather_cache_json"
+
+    fun loadCached(context: Context): WeatherSnapshot? {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_WEATHER_CACHE, null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val hourlyArr = obj.optJSONArray("hourly") ?: JSONArray()
+            val hourly = mutableListOf<HourlyForecastSlot>()
+            for (i in 0 until hourlyArr.length()) {
+                val h = hourlyArr.optJSONObject(i) ?: continue
+                hourly.add(
+                    HourlyForecastSlot(
+                        timeLabel = h.optString("timeLabel", "--"),
+                        weatherCode = h.optInt("weatherCode", 0),
+                        tempC = h.optDouble("tempC", 20.0),
+                        precipChance = h.optInt("precipChance", 0)
+                    )
+                )
+            }
+            WeatherSnapshot(
+                temperatureC = obj.optDouble("temperatureC", 20.0),
+                feelsLikeC = obj.optDouble("feelsLikeC", 20.0),
+                highC = obj.optDouble("highC", 22.0),
+                lowC = obj.optDouble("lowC", 14.0),
+                weatherCode = obj.optInt("weatherCode", 0),
+                humidityPct = obj.optInt("humidityPct", 50),
+                windKmh = obj.optDouble("windKmh", 0.0),
+                locationLabel = obj.optString("locationLabel", "Local Weather"),
+                latitude = obj.optDouble("latitude", 0.0),
+                longitude = obj.optDouble("longitude", 0.0),
+                fetchedAtMs = obj.optLong("fetchedAtMs", 0L),
+                hourly = hourly
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun saveCached(context: Context, snapshot: WeatherSnapshot) {
+        try {
+            val hourlyArr = JSONArray()
+            for (slot in snapshot.hourly) {
+                val h = JSONObject()
+                h.put("timeLabel", slot.timeLabel)
+                h.put("weatherCode", slot.weatherCode)
+                h.put("tempC", slot.tempC)
+                h.put("precipChance", slot.precipChance)
+                hourlyArr.put(h)
+            }
+            val obj = JSONObject().apply {
+                put("temperatureC", snapshot.temperatureC)
+                put("feelsLikeC", snapshot.feelsLikeC)
+                put("highC", snapshot.highC)
+                put("lowC", snapshot.lowC)
+                put("weatherCode", snapshot.weatherCode)
+                put("humidityPct", snapshot.humidityPct)
+                put("windKmh", snapshot.windKmh)
+                put("locationLabel", snapshot.locationLabel)
+                put("latitude", snapshot.latitude)
+                put("longitude", snapshot.longitude)
+                put("fetchedAtMs", snapshot.fetchedAtMs)
+                put("hourly", hourlyArr)
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_WEATHER_CACHE, obj.toString())
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val results = FloatArray(1)
+        return try {
+            Location.distanceBetween(lat1, lon1, lat2, lon2, results)
+            results[0].toDouble() / 1000.0
+        } catch (_: Throwable) {
+            0.0
+        }
+    }
+
+    private fun resolveLocalityName(context: Context, lat: Double, lon: Double, fallback: String?): String {
+        try {
+            @Suppress("DEPRECATION")
+            val results = Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)
+            val addr = results?.firstOrNull()
+            if (addr != null) {
+                val city = addr.locality?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: addr.subAdminArea?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: addr.adminArea?.trim()?.takeIf { it.isNotEmpty() }
+                if (city != null) return city
+            }
+        } catch (_: Throwable) {
+        }
+        return fallback?.takeIf { it.isNotBlank() }
+            ?: String.format(Locale.US, "%.2f, %.2f", lat, lon)
+    }
+
+    private fun formatIsoHourLabel(isoTime: String): String {
+        val tIdx = isoTime.indexOf('T')
+        if (tIdx < 0 || isoTime.length < tIdx + 3) return "--"
+        val hour24 = isoTime.substring(tIdx + 1, tIdx + 3).toIntOrNull() ?: return "--"
+        val suffix = if (hour24 >= 12) "PM" else "AM"
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
+        }
+        return "\$hour12 \$suffix"
+    }
+
+    fun fetchLive(context: Context, lat: Double, lon: Double): WeatherSnapshot? {
+        val endpoint = String.format(
+            Locale.US,
+            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
+                "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
+                "&hourly=temperature_2m,weather_code,precipitation_probability" +
+                "&daily=temperature_2m_max,temperature_2m_min" +
+                "&forecast_days=2&timezone=auto",
+            lat,
+            lon
+        )
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "ZA001CarLauncher/1.0 (Android)")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val root = JSONObject(body)
+            val current = root.optJSONObject("current") ?: return null
+            val currentTemp = current.optDouble("temperature_2m", Double.NaN)
+            if (currentTemp.isNaN()) return null
+
+            val feelsLike = current.optDouble("apparent_temperature", currentTemp)
+            val humidity = current.optInt("relative_humidity_2m", 0)
+            val weatherCode = current.optInt("weather_code", 0)
+            val windKmh = current.optDouble("wind_speed_10m", 0.0)
+            val currentIso = current.optString("time", "")
+
+            val daily = root.optJSONObject("daily")
+            val highC = daily?.optJSONArray("temperature_2m_max")?.optDouble(0, currentTemp) ?: currentTemp
+            val lowC = daily?.optJSONArray("temperature_2m_min")?.optDouble(0, currentTemp) ?: currentTemp
+
+            val hourlyObj = root.optJSONObject("hourly")
+            val times = hourlyObj?.optJSONArray("time")
+            val temps = hourlyObj?.optJSONArray("temperature_2m")
+            val codes = hourlyObj?.optJSONArray("weather_code")
+            val precips = hourlyObj?.optJSONArray("precipitation_probability")
+
+            val slots = mutableListOf<HourlyForecastSlot>()
+            if (times != null && temps != null && codes != null) {
+                var startIdx = 0
+                if (currentIso.length >= 13) {
+                    val curPrefix = currentIso.substring(0, 13)
+                    for (i in 0 until times.length()) {
+                        val t = times.optString(i, "")
+                        if (t.length >= 13 && t.substring(0, 13) > curPrefix) {
+                            startIdx = i
+                            break
+                        }
+                    }
+                }
+                val offsets = intArrayOf(1, 4, 7, 10)
+                for (offset in offsets) {
+                    val idx = startIdx + offset
+                    if (idx < times.length() && idx < temps.length() && idx < codes.length()) {
+                        slots.add(
+                            HourlyForecastSlot(
+                                timeLabel = formatIsoHourLabel(times.optString(idx, "")),
+                                weatherCode = codes.optInt(idx, weatherCode),
+                                tempC = temps.optDouble(idx, currentTemp),
+                                precipChance = precips?.optInt(idx, 0) ?: 0
+                            )
+                        )
+                    }
+                }
+            }
+
+            val cachedPrev = loadCached(context)
+            val locationLabel = resolveLocalityName(context, lat, lon, cachedPrev?.locationLabel)
+
+            val snap = WeatherSnapshot(
+                temperatureC = currentTemp,
+                feelsLikeC = feelsLike,
+                highC = highC,
+                lowC = lowC,
+                weatherCode = weatherCode,
+                humidityPct = humidity,
+                windKmh = windKmh,
+                locationLabel = locationLabel,
+                latitude = lat,
+                longitude = lon,
+                fetchedAtMs = System.currentTimeMillis(),
+                hourly = slots
+            )
+            saveCached(context, snap)
+            snap
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
+    fun conditionLabel(code: Int): String = when (code) {
+        0 -> "Clear Sky"
+        1 -> "Mostly Clear"
+        2 -> "Partly Cloudy"
+        3 -> "Overcast"
+        45, 48 -> "Fog"
+        51, 53, 55 -> "Drizzle"
+        56, 57 -> "Freezing Drizzle"
+        61, 63, 65 -> "Rain"
+        66, 67 -> "Freezing Rain"
+        71, 73, 75, 77 -> "Snow"
+        80, 81, 82 -> "Rain Showers"
+        85, 86 -> "Snow Showers"
+        95, 96, 99 -> "Thunderstorm"
+        else -> "Cloudy"
+    }
+
+    fun iconResForCode(code: Int): Int = when (code) {
+        0, 1 -> R.drawable.ic_weather_sun
+        2 -> R.drawable.ic_weather_partly_cloudy
+        3 -> R.drawable.ic_weather_cloudy
+        45, 48 -> R.drawable.ic_weather_fog
+        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> R.drawable.ic_weather_rain
+        71, 73, 75, 77, 85, 86 -> R.drawable.ic_weather_snow
+        95, 96, 99 -> R.drawable.ic_weather_storm
+        else -> R.drawable.ic_weather_cloudy
+    }
+
+    fun formatTemp(tempC: Double, useFahrenheit: Boolean): String {
+        val v = if (useFahrenheit) tempC * 9.0 / 5.0 + 32.0 else tempC
+        return "\${v.roundToInt()}°"
+    }
+
+    fun formatWind(windKmh: Double, useFahrenheit: Boolean): String {
+        return if (useFahrenheit) {
+            "\${(windKmh * 0.621371).roundToInt()} mph"
+        } else {
+            "\${windKmh.roundToInt()} km/h"
+        }
+    }
+
+    fun formatAge(fetchedAtMs: Long): String {
+        if (fetchedAtMs <= 0L) return ""
+        val diffMin = ((System.currentTimeMillis() - fetchedAtMs) / 60_000L).coerceAtLeast(0L)
+        return when {
+            diffMin < 1L -> "Updated just now"
+            diffMin < 60L -> "Updated \${diffMin}m ago"
+            else -> "Updated \${diffMin / 60L}h ago"
+        }
+    }
+}
+`;
+
   const mainActivityKt = `package ${cfg.packageId}
 
 import android.Manifest
@@ -2779,9 +3077,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val REQ_LOCATION_PERM = 1003
         private const val PREFS_NAME = "za001_launcher_prefs"
         private const val KEY_BOUND_WIDGET_ID = "bound_widget_id"
+        private const val KEY_BOUND_WIDGET_P2_TOP = "bound_widget_id_p2_top"
+        private const val KEY_BOUND_WIDGET_P2_BOTTOM = "bound_widget_id_p2_bottom"
+        private const val SLOT_MIDDLE = "middle"
+        private const val SLOT_P2_TOP = "p2_top"
+        private const val SLOT_P2_BOTTOM = "p2_bottom"
         private const val KEY_DOCK_PREFIX = "dock_slot_pkg_"
         private const val KEY_DOCK_ICON_PREFIX = "dock_slot_icon_"
         private const val KEY_USE_MPH = "launcher_use_mph"
+        private const val KEY_WEATHER_USE_F = "launcher_weather_use_f"
         private const val KEY_SHOW_MAP = "launcher_show_map"
         private const val KEY_LAST_LAT = "launcher_last_lat"
         private const val KEY_LAST_LON = "launcher_last_lon"
@@ -2835,6 +3139,33 @@ ${kotlinThemePresets}
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var rootWallpaper: FrameLayout
+    private lateinit var homePagerContainer: FrameLayout
+    private lateinit var pageMainHome: FrameLayout
+    private lateinit var pageWidgets: LinearLayout
+    private lateinit var pageDot0: View
+    private lateinit var pageDot1: View
+    private lateinit var weatherCard: LinearLayout
+    private lateinit var txtWeatherLocation: TextView
+    private lateinit var btnWeatherUnitToggle: TextView
+    private lateinit var btnWeatherRefresh: ImageButton
+    private lateinit var imgWeatherIcon: ImageView
+    private lateinit var txtWeatherTemp: TextView
+    private lateinit var txtWeatherCondition: TextView
+    private lateinit var txtWeatherHighLow: TextView
+    private lateinit var txtWeatherMetrics: TextView
+    private lateinit var txtWeatherUpdated: TextView
+    private lateinit var hourTimeViews: List<TextView>
+    private lateinit var hourIconViews: List<ImageView>
+    private lateinit var hourTempViews: List<TextView>
+    private lateinit var hourPopViews: List<TextView>
+    private lateinit var widgetP2TopCard: FrameLayout
+    private lateinit var widgetP2TopContainer: FrameLayout
+    private lateinit var widgetP2TopEmpty: LinearLayout
+    private lateinit var btnWidgetP2TopManage: TextView
+    private lateinit var widgetP2BottomCard: FrameLayout
+    private lateinit var widgetP2BottomContainer: FrameLayout
+    private lateinit var widgetP2BottomEmpty: LinearLayout
+    private lateinit var btnWidgetP2BottomManage: TextView
     private lateinit var pageMainHomeColumns: LinearLayout
     private lateinit var colSpeed: LinearLayout
     private lateinit var colClockBt: LinearLayout
@@ -2923,6 +3254,18 @@ ${kotlinThemePresets}
     private var carMarker: Marker? = null
     private var mapNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastSavedCoordsMs = 0L
+    private var currentHomePage = 0
+    private var pagerDownX = 0f
+    private var pagerDownY = 0f
+    private var pagerTracking = false
+    private var isSwipingHomePages = false
+    private var pendingWidgetSlotKey = SLOT_MIDDLE
+    private var weatherUseFahrenheit = USE_MPH
+    private var latestWeather: WeatherSnapshot? = null
+    private var isWeatherLoading = false
+    private var lastWeatherFetchMs = 0L
+    private var lastWeatherFetchLat = Double.NaN
+    private var lastWeatherFetchLon = Double.NaN
     private var lastLocation: Location? = null
     private var locationManager: LocationManager? = null
     private val uiScope = CoroutineScope(Dispatchers.Main + Job())
@@ -3057,6 +3400,53 @@ ${kotlinThemePresets}
         appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
 
         rootWallpaper = findViewById(R.id.rootWallpaper)
+        homePagerContainer = findViewById(R.id.homePagerContainer)
+        pageMainHome = findViewById(R.id.pageMainHome)
+        pageWidgets = findViewById(R.id.pageWidgets)
+        pageDot0 = findViewById(R.id.pageDot0)
+        pageDot1 = findViewById(R.id.pageDot1)
+        weatherCard = findViewById(R.id.weatherCard)
+        txtWeatherLocation = findViewById(R.id.txtWeatherLocation)
+        btnWeatherUnitToggle = findViewById(R.id.btnWeatherUnitToggle)
+        btnWeatherRefresh = findViewById(R.id.btnWeatherRefresh)
+        imgWeatherIcon = findViewById(R.id.imgWeatherIcon)
+        txtWeatherTemp = findViewById(R.id.txtWeatherTemp)
+        txtWeatherCondition = findViewById(R.id.txtWeatherCondition)
+        txtWeatherHighLow = findViewById(R.id.txtWeatherHighLow)
+        txtWeatherMetrics = findViewById(R.id.txtWeatherMetrics)
+        txtWeatherUpdated = findViewById(R.id.txtWeatherUpdated)
+        hourTimeViews = listOf(
+            findViewById(R.id.txtHourTime0),
+            findViewById(R.id.txtHourTime1),
+            findViewById(R.id.txtHourTime2),
+            findViewById(R.id.txtHourTime3)
+        )
+        hourIconViews = listOf(
+            findViewById(R.id.imgHourIcon0),
+            findViewById(R.id.imgHourIcon1),
+            findViewById(R.id.imgHourIcon2),
+            findViewById(R.id.imgHourIcon3)
+        )
+        hourTempViews = listOf(
+            findViewById(R.id.txtHourTemp0),
+            findViewById(R.id.txtHourTemp1),
+            findViewById(R.id.txtHourTemp2),
+            findViewById(R.id.txtHourTemp3)
+        )
+        hourPopViews = listOf(
+            findViewById(R.id.txtHourPop0),
+            findViewById(R.id.txtHourPop1),
+            findViewById(R.id.txtHourPop2),
+            findViewById(R.id.txtHourPop3)
+        )
+        widgetP2TopCard = findViewById(R.id.widgetP2TopCard)
+        widgetP2TopContainer = findViewById(R.id.widgetP2TopContainer)
+        widgetP2TopEmpty = findViewById(R.id.widgetP2TopEmpty)
+        btnWidgetP2TopManage = findViewById(R.id.btnWidgetP2TopManage)
+        widgetP2BottomCard = findViewById(R.id.widgetP2BottomCard)
+        widgetP2BottomContainer = findViewById(R.id.widgetP2BottomContainer)
+        widgetP2BottomEmpty = findViewById(R.id.widgetP2BottomEmpty)
+        btnWidgetP2BottomManage = findViewById(R.id.btnWidgetP2BottomManage)
         pageMainHomeColumns = findViewById(R.id.pageMainHomeColumns)
         colSpeed = findViewById(R.id.colSpeed)
         colClockBt = findViewById(R.id.colClockBt)
@@ -3206,6 +3596,13 @@ ${kotlinThemePresets}
             applyColorTheme(currentThemeId)
         }
         updateClockAndDate()
+        weatherUseFahrenheit = if (prefs.contains(KEY_WEATHER_USE_F)) {
+            prefs.getBoolean(KEY_WEATHER_USE_F, useMph)
+        } else {
+            useMph
+        }
+        setupHomePager()
+        setupWeatherCard()
         setupWidgetHost()
         setupMediaControls()
         setupCustomizableDock()
@@ -3247,6 +3644,7 @@ ${kotlinThemePresets}
         setupPhoneOverlay()
         requestGpsIfNeeded()
         refreshBluetoothStatus()
+        refreshWeatherIfNeeded(force = false)
         cleanupStaleUpdateApks()
     }
 
@@ -3266,6 +3664,9 @@ ${kotlinThemePresets}
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         isCoMapsPipActive = false
+        if (currentHomePage != 0) {
+            setHomePage(0, animate = true)
+        }
     }
 
     override fun onStart() {
@@ -3946,6 +4347,7 @@ ${kotlinThemePresets}
                         if (showMapCard) {
                             refreshInCardMapTiles()
                         }
+                        refreshWeatherIfNeeded(force = latestWeather == null)
                     }
                 }
             }
@@ -4015,6 +4417,10 @@ ${kotlinThemePresets}
             useMph = false
             prefs.edit().putBoolean(KEY_USE_MPH, false).apply()
             txtSpeedUnit.text = "km/h"
+            if (!prefs.contains(KEY_WEATHER_USE_F)) {
+                weatherUseFahrenheit = false
+                renderWeatherUi()
+            }
             lastLocation?.let { onLocationChanged(it) }
             syncSettingsOverlayUi()
         }
@@ -4023,6 +4429,10 @@ ${kotlinThemePresets}
             useMph = true
             prefs.edit().putBoolean(KEY_USE_MPH, true).apply()
             txtSpeedUnit.text = "mph"
+            if (!prefs.contains(KEY_WEATHER_USE_F)) {
+                weatherUseFahrenheit = true
+                renderWeatherUi()
+            }
             lastLocation?.let { onLocationChanged(it) }
             syncSettingsOverlayUi()
         }
@@ -4339,6 +4749,9 @@ ${kotlinThemePresets}
         }
         clockCard.background = makeGlassCard(18f)
         middleStatusCard.background = makeGlassCard(18f)
+        weatherCard.background = makeGlassCard(18f)
+        widgetP2TopCard.background = makeGlassCard(18f)
+        widgetP2BottomCard.background = makeGlassCard(18f)
 
         rightMusicCard.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -5031,23 +5444,383 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun setupHomePager() {
+        pageWidgets.visibility = View.VISIBLE
+        homePagerContainer.post {
+            applyHomePageTranslation(currentHomePage, animate = false)
+        }
+        findViewById<View>(R.id.pageDot0Btn).setOnClickListener {
+            setHomePage(0, animate = true)
+        }
+        findViewById<View>(R.id.pageDot1Btn).setOnClickListener {
+            setHomePage(1, animate = true)
+        }
+        updatePageIndicatorDots()
+    }
+
+    private fun updatePageIndicatorDots() {
+        val density = resources.displayMetrics.density
+        val activeW = (22f * density).toInt()
+        val inactiveW = (7f * density).toInt()
+        val dotH = (7f * density).toInt()
+        pageDot0.setBackgroundResource(
+            if (currentHomePage == 0) R.drawable.bg_page_dot_active else R.drawable.bg_page_dot_inactive
+        )
+        pageDot0.layoutParams = (pageDot0.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (currentHomePage == 0) activeW else inactiveW
+            height = dotH
+        }
+        pageDot1.setBackgroundResource(
+            if (currentHomePage == 1) R.drawable.bg_page_dot_active else R.drawable.bg_page_dot_inactive
+        )
+        pageDot1.layoutParams = (pageDot1.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (currentHomePage == 1) activeW else inactiveW
+            height = dotH
+        }
+    }
+
+    private fun applyHomePageTranslation(page: Int, animate: Boolean) {
+        val width = homePagerContainer.width.takeIf { it > 0 }?.toFloat()
+            ?: resources.displayMetrics.widthPixels.toFloat()
+        val targetMainX = if (page == 0) 0f else -width
+        val targetWidgetsX = if (page == 0) width else 0f
+        if (animate) {
+            pageMainHome.animate().translationX(targetMainX).setDuration(200L).start()
+            pageWidgets.animate().translationX(targetWidgetsX).setDuration(200L).start()
+        } else {
+            pageMainHome.animate().cancel()
+            pageWidgets.animate().cancel()
+            pageMainHome.translationX = targetMainX
+            pageWidgets.translationX = targetWidgetsX
+        }
+    }
+
+    private fun setHomePage(page: Int, animate: Boolean) {
+        currentHomePage = page.coerceIn(0, 1)
+        applyHomePageTranslation(currentHomePage, animate)
+        updatePageIndicatorDots()
+        if (currentHomePage == 1) {
+            refreshWeatherIfNeeded(force = false)
+        }
+    }
+
+    private fun isPointInsideView(view: View, rawX: Float, rawY: Float): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return rawX >= loc[0] && rawX <= loc[0] + view.width &&
+            rawY >= loc[1] && rawY <= loc[1] + view.height
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val overlayOpen = appDrawerOverlay.visibility == View.VISIBLE ||
+            launcherSettingsOverlay.visibility == View.VISIBLE ||
+            materialIconPickerOverlay.visibility == View.VISIBLE ||
+            phoneOverlay.visibility == View.VISIBLE
+
+        if (overlayOpen) {
+            pagerTracking = false
+            isSwipingHomePages = false
+            return super.dispatchTouchEvent(ev)
+        }
+
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pagerDownX = ev.rawX
+                pagerDownY = ev.rawY
+                isSwipingHomePages = false
+                val insidePager = isPointInsideView(homePagerContainer, ev.rawX, ev.rawY)
+                val insideActiveMap = currentHomePage == 0 && showMapCard &&
+                    isPointInsideView(mapView, ev.rawX, ev.rawY)
+                pagerTracking = insidePager && !insideActiveMap
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pagerTracking) {
+                    val dx = ev.rawX - pagerDownX
+                    val dy = ev.rawY - pagerDownY
+                    if (!isSwipingHomePages && abs(dx) > touchSlop * 1.4f && abs(dx) > abs(dy) * 1.5f) {
+                        isSwipingHomePages = true
+                        val cancelEv = MotionEvent.obtain(ev)
+                        cancelEv.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancelEv)
+                        cancelEv.recycle()
+                    }
+                    if (isSwipingHomePages) {
+                        val w = homePagerContainer.width.takeIf { it > 0 }?.toFloat()
+                            ?: resources.displayMetrics.widthPixels.toFloat()
+                        val baseMain = if (currentHomePage == 0) 0f else -w
+                        val clampedMain = (baseMain + dx).coerceIn(-w * 1.08f, w * 0.08f)
+                        pageMainHome.animate().cancel()
+                        pageWidgets.animate().cancel()
+                        pageMainHome.translationX = clampedMain
+                        pageWidgets.translationX = clampedMain + w
+                        return true
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (isSwipingHomePages) {
+                    val dx = ev.rawX - pagerDownX
+                    val w = homePagerContainer.width.takeIf { it > 0 }?.toFloat()
+                        ?: resources.displayMetrics.widthPixels.toFloat()
+                    val threshold = w * 0.18f
+                    val nextPage = when {
+                        currentHomePage == 0 && dx < -threshold -> 1
+                        currentHomePage == 1 && dx > threshold -> 0
+                        else -> currentHomePage
+                    }
+                    isSwipingHomePages = false
+                    pagerTracking = false
+                    setHomePage(nextPage, animate = true)
+                    return true
+                }
+                pagerTracking = false
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun setupWeatherCard() {
+        latestWeather = WeatherService.loadCached(this)
+        renderWeatherUi()
+
+        btnWeatherUnitToggle.setOnClickListener {
+            weatherUseFahrenheit = !weatherUseFahrenheit
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_WEATHER_USE_F, weatherUseFahrenheit)
+                .apply()
+            renderWeatherUi()
+        }
+
+        btnWeatherRefresh.setOnClickListener {
+            refreshWeatherIfNeeded(force = true)
+        }
+    }
+
+    private fun resolveBestCoordinates(): Pair<Double, Double>? {
+        lastLocation?.let { return Pair(it.latitude, it.longitude) }
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lat = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull()
+        val lon = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull()
+        if (lat != null && lon != null) return Pair(lat, lon)
+        latestWeather?.let {
+            if (it.latitude != 0.0 || it.longitude != 0.0) {
+                return Pair(it.latitude, it.longitude)
+            }
+        }
+        return null
+    }
+
+    private fun refreshWeatherIfNeeded(force: Boolean) {
+        if (isWeatherLoading) return
+        val coords = resolveBestCoordinates()
+        if (coords == null) {
+            if (force) {
+                Toast.makeText(this, "Waiting for GPS lock to fetch local weather", Toast.LENGTH_SHORT).show()
+            }
+            renderWeatherUi()
+            return
+        }
+        val (lat, lon) = coords
+        val now = System.currentTimeMillis()
+        val cacheAgeMs = latestWeather?.let { now - it.fetchedAtMs } ?: Long.MAX_VALUE
+        val movedKm = if (!lastWeatherFetchLat.isNaN() && !lastWeatherFetchLon.isNaN()) {
+            WeatherService.distanceKm(lastWeatherFetchLat, lastWeatherFetchLon, lat, lon)
+        } else {
+            Double.MAX_VALUE
+        }
+        if (!force && cacheAgeMs < 30L * 60_000L && movedKm < 10.0) {
+            renderWeatherUi()
+            return
+        }
+
+        isWeatherLoading = true
+        btnWeatherRefresh.alpha = 0.45f
+        txtWeatherUpdated.text = "Updating forecast..."
+        uiScope.launch(Dispatchers.IO) {
+            val fresh = WeatherService.fetchLive(applicationContext, lat, lon)
+            runOnUiThread {
+                isWeatherLoading = false
+                btnWeatherRefresh.alpha = 1f
+                if (fresh != null) {
+                    latestWeather = fresh
+                    lastWeatherFetchMs = System.currentTimeMillis()
+                    lastWeatherFetchLat = lat
+                    lastWeatherFetchLon = lon
+                    renderWeatherUi()
+                } else {
+                    renderWeatherUi(offlineFallback = true)
+                }
+            }
+        }
+    }
+
+    private fun renderWeatherUi(offlineFallback: Boolean = false) {
+        btnWeatherUnitToggle.text = if (weatherUseFahrenheit) "°F" else "°C"
+        val snap = latestWeather
+        if (snap == null) {
+            txtWeatherLocation.text = "Local Weather"
+            txtWeatherTemp.text = "--°"
+            imgWeatherIcon.setImageResource(R.drawable.ic_weather_partly_cloudy)
+            txtWeatherCondition.text = if (offlineFallback) "Offline" else "Waiting for GPS"
+            txtWeatherHighLow.text = "H --  ·  L --"
+            txtWeatherMetrics.text = "Feels --  ·  Humidity --%  ·  Wind --"
+            txtWeatherUpdated.text = if (offlineFallback) {
+                "Connect Wi-Fi or hotspot and tap refresh"
+            } else {
+                "Auto-updates once GPS & internet connect"
+            }
+            for (i in 0..3) {
+                hourTimeViews[i].text = "--"
+                hourTempViews[i].text = "--°"
+                hourPopViews[i].text = ""
+                hourIconViews[i].setImageResource(R.drawable.ic_weather_partly_cloudy)
+            }
+            return
+        }
+
+        txtWeatherLocation.text = snap.locationLabel
+        txtWeatherTemp.text = WeatherService.formatTemp(snap.temperatureC, weatherUseFahrenheit)
+        imgWeatherIcon.setImageResource(WeatherService.iconResForCode(snap.weatherCode))
+        txtWeatherCondition.text = WeatherService.conditionLabel(snap.weatherCode)
+        val hi = WeatherService.formatTemp(snap.highC, weatherUseFahrenheit)
+        val lo = WeatherService.formatTemp(snap.lowC, weatherUseFahrenheit)
+        txtWeatherHighLow.text = "H \$hi  ·  L \$lo"
+        val feels = WeatherService.formatTemp(snap.feelsLikeC, weatherUseFahrenheit)
+        val wind = WeatherService.formatWind(snap.windKmh, weatherUseFahrenheit)
+        txtWeatherMetrics.text = "Feels \$feels  ·  Humidity \${snap.humidityPct}%  ·  Wind \$wind"
+        val age = WeatherService.formatAge(snap.fetchedAtMs)
+        txtWeatherUpdated.text = if (offlineFallback && age.isNotEmpty()) {
+            "\$age  ·  Offline"
+        } else {
+            age.ifEmpty { "Live GPS Weather" }
+        }
+
+        for (i in 0..3) {
+            val slot = snap.hourly.getOrNull(i)
+            if (slot != null) {
+                hourTimeViews[i].text = slot.timeLabel
+                hourIconViews[i].setImageResource(WeatherService.iconResForCode(slot.weatherCode))
+                hourTempViews[i].text = WeatherService.formatTemp(slot.tempC, weatherUseFahrenheit)
+                hourPopViews[i].text = if (slot.precipChance >= 10) "\${slot.precipChance}%" else ""
+            } else {
+                hourTimeViews[i].text = "--"
+                hourTempViews[i].text = "--°"
+                hourPopViews[i].text = ""
+            }
+        }
+    }
+
+    private fun prefKeyForWidgetSlot(slotKey: String): String = when (slotKey) {
+        SLOT_P2_TOP -> KEY_BOUND_WIDGET_P2_TOP
+        SLOT_P2_BOTTOM -> KEY_BOUND_WIDGET_P2_BOTTOM
+        else -> KEY_BOUND_WIDGET_ID
+    }
+
+    private fun containerForWidgetSlot(slotKey: String): FrameLayout = when (slotKey) {
+        SLOT_P2_TOP -> widgetP2TopContainer
+        SLOT_P2_BOTTOM -> widgetP2BottomContainer
+        else -> widgetContainer
+    }
+
+    private fun updatePage2WidgetSlotUi(slotKey: String, hasWidget: Boolean) {
+        when (slotKey) {
+            SLOT_P2_TOP -> {
+                widgetP2TopEmpty.visibility = if (hasWidget) View.GONE else View.VISIBLE
+                btnWidgetP2TopManage.visibility = if (hasWidget) View.VISIBLE else View.GONE
+            }
+            SLOT_P2_BOTTOM -> {
+                widgetP2BottomEmpty.visibility = if (hasWidget) View.GONE else View.VISIBLE
+                btnWidgetP2BottomManage.visibility = if (hasWidget) View.VISIBLE else View.GONE
+            }
+        }
+    }
+
+    private fun launchWidgetPickerForSlot(slotKey: String) {
+        pendingWidgetSlotKey = slotKey
+        val appWidgetId = appWidgetHost.allocateAppWidgetId()
+        val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(pickIntent, REQ_PICK_APPWIDGET)
+        } catch (_: Throwable) {
+            appWidgetHost.deleteAppWidgetId(appWidgetId)
+        }
+    }
+
+    private fun clearWidgetSlot(slotKey: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefKey = prefKeyForWidgetSlot(slotKey)
+        val oldId = prefs.getInt(prefKey, -1)
+        if (oldId != -1) {
+            try { appWidgetHost.deleteAppWidgetId(oldId) } catch (_: Throwable) {}
+        }
+        prefs.edit().remove(prefKey).apply()
+        containerForWidgetSlot(slotKey).removeAllViews()
+        updatePage2WidgetSlotUi(slotKey, hasWidget = false)
+    }
+
+    private fun showManageWidgetDialog(slotKey: String, slotTitle: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existingId = prefs.getInt(prefKeyForWidgetSlot(slotKey), -1)
+        if (existingId == -1 || appWidgetManager.getAppWidgetInfo(existingId) == null) {
+            launchWidgetPickerForSlot(slotKey)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(slotTitle)
+            .setItems(arrayOf("Replace Android Widget", "Remove Widget")) { _, which ->
+                if (which == 0) {
+                    launchWidgetPickerForSlot(slotKey)
+                } else {
+                    clearWidgetSlot(slotKey)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun setupWidgetHost() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedId = prefs.getInt(KEY_BOUND_WIDGET_ID, -1)
-        if (savedId != -1 && appWidgetManager.getAppWidgetInfo(savedId) != null) {
-            mountWidget(savedId)
-        }
-        // Long-press the middle BT / Widget card to bind NavRadio+ or any Android widget
-        findViewById<View>(R.id.middleStatusCard).setOnLongClickListener {
-            val appWidgetId = appWidgetHost.allocateAppWidgetId()
-            val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        for (slotKey in listOf(SLOT_MIDDLE, SLOT_P2_TOP, SLOT_P2_BOTTOM)) {
+            val savedId = prefs.getInt(prefKeyForWidgetSlot(slotKey), -1)
+            if (savedId != -1 && appWidgetManager.getAppWidgetInfo(savedId) != null) {
+                mountWidgetForSlot(slotKey, savedId)
+            } else {
+                updatePage2WidgetSlotUi(slotKey, hasWidget = false)
             }
-            startActivityForResult(pickIntent, REQ_PICK_APPWIDGET)
+        }
+
+        // Long-press the middle BT / Widget card to bind, replace, or remove a widget
+        findViewById<View>(R.id.middleStatusCard).setOnLongClickListener {
+            showManageWidgetDialog(SLOT_MIDDLE, "Middle Card Widget")
             true
         }
         findViewById<View>(R.id.middleStatusCard).setOnClickListener {
             openPhoneOverlay()
+        }
+
+        // Page 2 Top & Bottom third-party Android widget slots
+        widgetP2TopEmpty.setOnClickListener { launchWidgetPickerForSlot(SLOT_P2_TOP) }
+        widgetP2TopCard.setOnLongClickListener {
+            showManageWidgetDialog(SLOT_P2_TOP, "Top Widget Slot")
+            true
+        }
+        btnWidgetP2TopManage.setOnClickListener {
+            showManageWidgetDialog(SLOT_P2_TOP, "Top Widget Slot")
+        }
+
+        widgetP2BottomEmpty.setOnClickListener { launchWidgetPickerForSlot(SLOT_P2_BOTTOM) }
+        widgetP2BottomCard.setOnLongClickListener {
+            showManageWidgetDialog(SLOT_P2_BOTTOM, "Bottom Widget Slot")
+            true
+        }
+        btnWidgetP2BottomManage.setOnClickListener {
+            showManageWidgetDialog(SLOT_P2_BOTTOM, "Bottom Widget Slot")
         }
     }
 
@@ -5077,22 +5850,38 @@ ${kotlinThemePresets}
         }
     }
 
-    private fun mountWidget(appWidgetId: Int) {
+    private fun mountWidgetForSlot(slotKey: String, appWidgetId: Int) {
         val info = appWidgetManager.getAppWidgetInfo(appWidgetId) ?: return
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefKey = prefKeyForWidgetSlot(slotKey)
+        val prevId = prefs.getInt(prefKey, -1)
+        if (prevId != -1 && prevId != appWidgetId) {
+            try { appWidgetHost.deleteAppWidgetId(prevId) } catch (_: Throwable) {}
+        }
+
         val hostView = appWidgetHost.createView(applicationContext, appWidgetId, info)
         hostView.setAppWidget(appWidgetId, info)
-        widgetContainer.removeAllViews()
-        widgetContainer.addView(
+        val targetContainer = containerForWidgetSlot(slotKey)
+        targetContainer.removeAllViews()
+        targetContainer.addView(
             hostView,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_BOUND_WIDGET_ID, appWidgetId)
-            .apply()
+        targetContainer.post {
+            try {
+                val density = resources.displayMetrics.density
+                val wDp = (targetContainer.width / density).toInt().coerceAtLeast(120)
+                val hDp = (targetContainer.height / density).toInt().coerceAtLeast(80)
+                @Suppress("DEPRECATION")
+                hostView.updateAppWidgetSize(null, wDp, hDp, wDp, hDp)
+            } catch (_: Throwable) {
+            }
+        }
+        updatePage2WidgetSlotUi(slotKey, hasWidget = true)
+        prefs.edit().putInt(prefKey, appWidgetId).apply()
     }
 
     @Deprecated("Handled for Android 10 compatibility")
@@ -5107,12 +5896,13 @@ ${kotlinThemePresets}
                         component = info.configure
                         putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                     }
+                    @Suppress("DEPRECATION")
                     startActivityForResult(intent, REQ_CREATE_APPWIDGET)
                 } else {
-                    mountWidget(widgetId)
+                    mountWidgetForSlot(pendingWidgetSlotKey, widgetId)
                 }
             } else if (requestCode == REQ_CREATE_APPWIDGET) {
-                mountWidget(widgetId)
+                mountWidgetForSlot(pendingWidgetSlotKey, widgetId)
             }
         } else if (widgetId != -1) {
             appWidgetHost.deleteAppWidgetId(widgetId)
@@ -6084,6 +6874,7 @@ ${kotlinThemePresets}
                 mapView.controller.setCenter(pt)
                 updateMapVehicleMarker(pt)
                 mapView.invalidate()
+                refreshWeatherIfNeeded(force = false)
             }
             locationManager?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this)
         } catch (_: Throwable) {
@@ -6153,6 +6944,7 @@ ${kotlinThemePresets}
                 .putString(KEY_LAST_LON, location.longitude.toString())
                 .apply()
         }
+        refreshWeatherIfNeeded(force = false)
         val pt = GeoPoint(location.latitude, location.longitude)
         if (mapView.visibility == View.VISIBLE) {
             mapView.controller.animateTo(pt)
@@ -6179,6 +6971,9 @@ ${kotlinThemePresets}
             }
             appDrawerOverlay.visibility == View.VISIBLE -> {
                 appDrawerOverlay.visibility = View.GONE
+            }
+            currentHomePage != 0 -> {
+                setHomePage(0, animate = true)
             }
         }
     }
@@ -6226,12 +7021,18 @@ ${kotlinThemePresets}
         android:orientation="vertical"
         android:paddingTop="14dp">
 
-        <!-- MAIN HOME WORKSPACE: 3-Column Frosted Glass Layout -->
+        <!-- TWO-PAGE SWIPEABLE HOME WORKSPACE (Page 1: Dashboard · Page 2: Live Weather & Android Widgets) -->
         <FrameLayout
-            android:id="@+id/pageMainHome"
+            android:id="@+id/homePagerContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
+
+        <!-- PAGE 1: Primary 3-Column Frosted Glass Dashboard -->
+        <FrameLayout
+            android:id="@+id/pageMainHome"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
 
                 <LinearLayout
                     android:id="@+id/pageMainHomeColumns"
@@ -6239,7 +7040,7 @@ ${kotlinThemePresets}
                     android:layout_height="match_parent"
                     android:orientation="horizontal"
                     android:paddingHorizontal="18dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="6dp">
 
             <!-- SPEED / CAR / MAP HERO COLUMN (Left in Classic · Middle in Center Speed) -->
             <LinearLayout
@@ -6728,6 +7529,477 @@ ${kotlinThemePresets}
             </LinearLayout>
                 </LinearLayout>
         </FrameLayout>
+
+        <!-- PAGE 2: Live GPS Weather Hero (38%) + Two Wide Android App Widget Slots (62%) -->
+        <LinearLayout
+            android:id="@+id/pageWidgets"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:paddingHorizontal="18dp"
+            android:paddingBottom="6dp"
+            android:translationX="1280dp">
+
+            <!-- LEFT 38%: Live GPS Weather Card -->
+            <LinearLayout
+                android:id="@+id/weatherCard"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="14dp"
+                android:layout_weight="38"
+                android:background="@drawable/bg_glass_card"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <!-- Header: Location + °F/°C Toggle + Refresh -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/txtWeatherLocation"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Local Weather"
+                        android:textColor="@color/launcher_text_primary"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnWeatherUnitToggle"
+                        android:layout_width="48dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:gravity="center"
+                        android:text="°F"
+                        android:textColor="@color/launcher_text_primary"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <ImageButton
+                        android:id="@+id/btnWeatherRefresh"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:contentDescription="Refresh Weather"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_refresh" />
+                </LinearLayout>
+
+                <!-- Hero Temperature & Condition Icon -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/imgWeatherIcon"
+                        android:layout_width="76dp"
+                        android:layout_height="76dp"
+                        android:layout_marginEnd="16dp"
+                        android:contentDescription="Weather Condition"
+                        android:src="@drawable/ic_weather_partly_cloudy" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtWeatherTemp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:text="--°"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="66sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtWeatherCondition"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="Waiting for GPS"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- High/Low & Secondary Weather Details -->
+                <TextView
+                    android:id="@+id/txtWeatherHighLow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="H --  ·  L --"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtWeatherMetrics"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Feels --  ·  Humidity --%  ·  Wind --"
+                    android:textColor="#BFFFFFFF"
+                    android:textSize="14sp" />
+
+                <!-- Hairline Divider -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="16dp"
+                    android:background="#28FFFFFF" />
+
+                <!-- 4-Step Upcoming Hourly Forecast Strip -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/txtHourTime0"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--"
+                            android:textColor="#BFFFFFFF"
+                            android:textSize="13sp" />
+                        <ImageView
+                            android:id="@+id/imgHourIcon0"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginVertical="6dp"
+                            android:src="@drawable/ic_weather_partly_cloudy" />
+                        <TextView
+                            android:id="@+id/txtHourTemp0"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--°"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/txtHourPop0"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text=""
+                            android:textColor="#7DD3FC"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/txtHourTime1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--"
+                            android:textColor="#BFFFFFFF"
+                            android:textSize="13sp" />
+                        <ImageView
+                            android:id="@+id/imgHourIcon1"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginVertical="6dp"
+                            android:src="@drawable/ic_weather_partly_cloudy" />
+                        <TextView
+                            android:id="@+id/txtHourTemp1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--°"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/txtHourPop1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text=""
+                            android:textColor="#7DD3FC"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/txtHourTime2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--"
+                            android:textColor="#BFFFFFFF"
+                            android:textSize="13sp" />
+                        <ImageView
+                            android:id="@+id/imgHourIcon2"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginVertical="6dp"
+                            android:src="@drawable/ic_weather_partly_cloudy" />
+                        <TextView
+                            android:id="@+id/txtHourTemp2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--°"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/txtHourPop2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text=""
+                            android:textColor="#7DD3FC"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/txtHourTime3"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--"
+                            android:textColor="#BFFFFFFF"
+                            android:textSize="13sp" />
+                        <ImageView
+                            android:id="@+id/imgHourIcon3"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginVertical="6dp"
+                            android:src="@drawable/ic_weather_partly_cloudy" />
+                        <TextView
+                            android:id="@+id/txtHourTemp3"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="--°"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/txtHourPop3"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text=""
+                            android:textColor="#7DD3FC"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtWeatherUpdated"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Auto-updates once GPS &amp; internet connect"
+                    android:textColor="#99FFFFFF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- RIGHT 62%: Two Wide Landscape Android App Widget Slots -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="62"
+                android:orientation="vertical">
+
+                <!-- Top Wide Android Widget Slot -->
+                <FrameLayout
+                    android:id="@+id/widgetP2TopCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginBottom="14dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_glass_card"
+                    android:clipToOutline="true">
+
+                    <FrameLayout
+                        android:id="@+id/widgetP2TopContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:padding="10dp" />
+
+                    <LinearLayout
+                        android:id="@+id/widgetP2TopEmpty"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:alpha="0.85"
+                            android:contentDescription="Add Widget"
+                            android:src="@drawable/ic_widget_add" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Add Android Widget"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Tap to place Spotify, NavRadio+, Calendar, or any installed widget"
+                            android:textColor="#B3FFFFFF"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnWidgetP2TopManage"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_gravity="top|end"
+                        android:alpha="0.65"
+                        android:gravity="center"
+                        android:text="⋮"
+                        android:textColor="@color/launcher_text_primary"
+                        android:textSize="22sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </FrameLayout>
+
+                <!-- Bottom Wide Android Widget Slot -->
+                <FrameLayout
+                    android:id="@+id/widgetP2BottomCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_glass_card"
+                    android:clipToOutline="true">
+
+                    <FrameLayout
+                        android:id="@+id/widgetP2BottomContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:padding="10dp" />
+
+                    <LinearLayout
+                        android:id="@+id/widgetP2BottomEmpty"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:alpha="0.85"
+                            android:contentDescription="Add Widget"
+                            android:src="@drawable/ic_widget_add" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Add Second Widget"
+                            android:textColor="@color/launcher_text_primary"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Tap to place another Android app widget · Long-press anytime to edit"
+                            android:textColor="#B3FFFFFF"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnWidgetP2BottomManage"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_gravity="top|end"
+                        android:alpha="0.65"
+                        android:gravity="center"
+                        android:text="⋮"
+                        android:textColor="@color/launcher_text_primary"
+                        android:textSize="22sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </FrameLayout>
+            </LinearLayout>
+        </LinearLayout>
+        </FrameLayout>
+
+        <!-- PAGE INDICATOR DOTS (Swipe or Tap to Switch Dashboard / Widgets Page) -->
+        <LinearLayout
+            android:id="@+id/pageDotsBar"
+            android:layout_width="match_parent"
+            android:layout_height="22dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/pageDot0Btn"
+                android:layout_width="48dp"
+                android:layout_height="match_parent"
+                android:gravity="center">
+                <View
+                    android:id="@+id/pageDot0"
+                    android:layout_width="22dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/bg_page_dot_active" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/pageDot1Btn"
+                android:layout_width="48dp"
+                android:layout_height="match_parent"
+                android:gravity="center">
+                <View
+                    android:id="@+id/pageDot1"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/bg_page_dot_inactive" />
+            </LinearLayout>
+        </LinearLayout>
 
         <!-- BOTTOM 7-ICON DOCK BAR (Tap to Launch · Long-Press Any Icon to Change App or Material Icon) -->
         <LinearLayout
@@ -8402,6 +9674,25 @@ ${[0, 1, 2, 3, 4, 5, 6]
 </shape>
 `,
     },
+    {
+      path: 'app/src/main/res/drawable/bg_page_dot_active.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFFFFFFF" />
+    <corners android:radius="4dp" />
+</shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_page_dot_inactive.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#59FFFFFF" />
+</shape>
+`,
+    },
   ];
 
   const iconFill = palette.textPrimary;
@@ -8465,6 +9756,78 @@ ${[0, 1, 2, 3, 4, 5, 6]
       path: 'app/src/main/res/drawable/ic_media_play.xml',
       content: vectorDrawableXml('M8,5v14l11,-7z', playIconFill, 36),
     },
+    {
+      path: 'app/src/main/res/drawable/ic_weather_sun.xml',
+      content: vectorDrawableXml(
+        'M6.76,4.84l-1.8,-1.79 -1.41,1.41 1.79,1.79 1.42,-1.41zM4,10.5H1v2h3v-2zM13,0.55h-2V3.5h2V0.55zM20.45,4.46l-1.41,-1.41 -1.79,1.79 1.41,1.41 1.79,-1.79zM17.24,18.16l1.79,1.8 1.41,-1.41 -1.8,-1.79 -1.4,1.4zM20,10.5v2h3v-2h-3zM12,5.5c-3.31,0 -6,2.69 -6,6s2.69,6 6,6 6,-2.69 6,-6 -2.69,-6 -6,-6zM11,22.45h2V19.5h-2v2.95zM3.55,18.54l1.41,1.41 1.79,-1.8 -1.41,-1.41 -1.79,1.8z',
+        '#FDE047',
+        48
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_weather_partly_cloudy.xml',
+      content: vectorDrawableXml(
+        'M6.76,4.84l-1.8,-1.79 -1.41,1.41 1.79,1.79 1.42,-1.41zM13,1h-2v2.95h2V1zM19.35,10.04C18.67,6.59 15.64,4 12,4 9.11,4 6.6,5.64 5.35,8.04 2.34,8.36 0,10.91 0,14c0,3.31 2.69,6 6,6h13c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96z',
+        '#E2E8F0',
+        48
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_weather_cloudy.xml',
+      content: vectorDrawableXml(
+        'M19.35,10.04C18.67,6.59 15.64,4 12,4 9.11,4 6.6,5.64 5.35,8.04 2.34,8.36 0,10.91 0,14c0,3.31 2.69,6 6,6h13c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96z',
+        '#CBD5E1',
+        48
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_weather_fog.xml',
+      content: vectorDrawableXml(
+        'M3,15h18v-2H3v2zM3,19h14v-2H3v2zM3,11h18V9H3v2zM5,5v2h14V5H5z',
+        '#CBD5E1',
+        48
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_weather_rain.xml',
+      content: vectorDrawableXml(
+        'M19.35,8.04C18.67,4.59 15.64,2 12,2 9.11,2 6.6,3.64 5.35,6.04 2.34,6.36 0,8.91 0,12c0,3.31 2.69,6 6,6h13c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96zM8,19l-1.5,3h2l1.5,-3H8zM13,19l-1.5,3h2l1.5,-3H13zM18,19l-1.5,3h2l1.5,-3H18z',
+        '#7DD3FC',
+        48
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_weather_storm.xml',
+      content: vectorDrawableXml(
+        'M19.35,8.04C18.67,4.59 15.64,2 12,2 9.11,2 6.6,3.64 5.35,6.04 2.34,6.36 0,8.91 0,12c0,3.31 2.69,6 6,6h3l-1,4 6,-6h-3l1.5,-3H19c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96z',
+        '#FBBF24',
+        48
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_weather_snow.xml',
+      content: vectorDrawableXml(
+        'M22,11h-4.17l3.24,-3.24 -1.41,-1.42L15,11h-2V9l4.66,-4.66 -1.42,-1.41L13,6.17V2h-2v4.17L7.76,2.93 6.34,4.34 11,9v2H9L4.34,6.34 2.93,7.76 6.17,11H2v2h4.17l-3.24,3.24 1.41,1.42L9,13h2v2l-4.66,4.66 1.42,1.41L11,17.83V22h2v-4.17l3.24,3.24 1.42,-1.41L13,15v-2h2l4.66,4.66 1.41,-1.42L17.83,13H22z',
+        '#E0F2FE',
+        48
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_refresh.xml',
+      content: vectorDrawableXml(
+        'M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z',
+        iconFill,
+        32
+      ),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_widget_add.xml',
+      content: vectorDrawableXml(
+        'M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+        iconFill,
+        36
+      ),
+    },
   ];
 
   const readmeMd = `# ${cfg.appName} (UIS8581A / MCU ZA001 · 1280×720)
@@ -8519,6 +9882,10 @@ Custom automotive Android Home Launcher built for **1280×720 landscape car head
     {
       path: `app/src/main/java/${pkgPath}/PhoneBookManager.kt`,
       content: phoneBookManagerKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/WeatherService.kt`,
+      content: weatherServiceKt,
     },
     {
       path: 'app/src/main/res/xml/update_file_paths.xml',
