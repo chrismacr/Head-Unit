@@ -46,6 +46,8 @@ import {
 import {
   LauncherProjectConfig,
   LauncherPalette,
+  CarGraphic,
+  CAR_COLOR_PRESETS,
   STOCK_THEME_PRESETS,
   DEFAULT_STOCK_PALETTE,
   derivePaletteFromCoreColors,
@@ -61,7 +63,109 @@ import genericCarRoadImg from '../assets/images/generic_car_highway_179745605788
 import genericTruckRoadImg from '../assets/images/generic_truck_highway_1797693976006.jpg';
 import genericSuvRoadImg from '../assets/images/generic_suv_highway_1797693977202.jpg';
 import fusionCarRoadImg from '../assets/images/ford_fusion_2008_highway_1797364889512.jpg';
+import maskCarGenericImg from '../assets/images/mask_car_generic.png';
+import maskCarTruckImg from '../assets/images/mask_car_truck.png';
+import maskCarSuvImg from '../assets/images/mask_car_suv.png';
+import maskCarFusionImg from '../assets/images/mask_car_fusion.png';
 import icLauncherPng from '../assets/images/ic_launcher.png';
+
+const tintedCarPreviewCache = new Map<string, string>();
+
+function loadBrowserImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+async function renderTintedCarDataUrl(
+  graphic: CarGraphic,
+  baseSrc: string,
+  maskSrc: string,
+  colorHex: string
+): Promise<string> {
+  const cacheKey = `${graphic}:${colorHex}`;
+  const cached = tintedCarPreviewCache.get(cacheKey);
+  if (cached) return cached;
+
+  const [baseImg, maskImg] = await Promise.all([
+    loadBrowserImage(baseSrc),
+    loadBrowserImage(maskSrc),
+  ]);
+
+  const w = maskImg.naturalWidth || 448;
+  const h = maskImg.naturalHeight || 600;
+
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = w;
+  srcCanvas.height = h;
+  const srcCtx = srcCanvas.getContext('2d');
+  if (!srcCtx) return baseSrc;
+  srcCtx.drawImage(baseImg, 0, 0, w, h);
+  const srcData = srcCtx.getImageData(0, 0, w, h);
+
+  const maskCanvas = document.createElement('canvas');
+  maskCanvas.width = w;
+  maskCanvas.height = h;
+  const maskCtx = maskCanvas.getContext('2d');
+  if (!maskCtx) return baseSrc;
+  maskCtx.drawImage(maskImg, 0, 0, w, h);
+  const maskData = maskCtx.getImageData(0, 0, w, h).data;
+
+  const cleanHex = colorHex.replace('#', '');
+  const tr = parseInt(cleanHex.slice(0, 2), 16) / 255;
+  const tg = parseInt(cleanHex.slice(2, 4), 16) / 255;
+  const tb = parseInt(cleanHex.slice(4, 6), 16) / 255;
+  const targetLum = 0.299 * tr + 0.587 * tg + 0.114 * tb;
+  const isFusion = graphic === 'fusion';
+  const pixels = srcData.data;
+
+  for (let i = 0; i < pixels.length; i += 4) {
+    const a = maskData[i];
+    if (a === 0) continue;
+
+    const sr = pixels[i] / 255;
+    const sg = pixels[i + 1] / 255;
+    const sb = pixels[i + 2] / 255;
+
+    const lum = isFusion
+      ? Math.max(0.08, Math.min(1.0, (0.18 * sr + 0.30 * sg + 0.52 * sb - 0.10) / 0.78))
+      : Math.max(0.10, Math.min(1.0, (0.299 * sr + 0.587 * sg + 0.114 * sb - 0.12) / 0.84));
+
+    const shade = 0.16 + 1.12 * Math.pow(lum, 0.92);
+    let nr = tr * shade;
+    let ng = tg * shade;
+    let nb = tb * shade;
+
+    if (lum > 0.74) {
+      const specT = (lum - 0.74) / 0.26;
+      const specStrength = (targetLum < 0.22 ? 0.58 : 0.42) * Math.pow(specT, 1.5);
+      nr = nr * (1 - specStrength) + 0.94 * specStrength;
+      ng = ng * (1 - specStrength) + 0.97 * specStrength;
+      nb = nb * (1 - specStrength) + 1.0 * specStrength;
+    }
+
+    if (lum < 0.35) {
+      const shadowT = ((0.35 - lum) / 0.35) * 0.22;
+      nr = nr * (1 - shadowT) + 0.08 * shadowT;
+      ng = ng * (1 - shadowT) + 0.22 * shadowT;
+      nb = nb * (1 - shadowT) + 0.48 * shadowT;
+    }
+
+    const alpha = a / 255;
+    pixels[i] = Math.max(0, Math.min(255, Math.round((sr * (1 - alpha) + Math.max(0, Math.min(1, nr)) * alpha) * 255)));
+    pixels[i + 1] = Math.max(0, Math.min(255, Math.round((sg * (1 - alpha) + Math.max(0, Math.min(1, ng)) * alpha) * 255)));
+    pixels[i + 2] = Math.max(0, Math.min(255, Math.round((sb * (1 - alpha) + Math.max(0, Math.min(1, nb)) * alpha) * 255)));
+  }
+
+  srcCtx.putImageData(srcData, 0, 0);
+  const dataUrl = srcCanvas.toDataURL('image/jpeg', 0.92);
+  tintedCarPreviewCache.set(cacheKey, dataUrl);
+  return dataUrl;
+}
 
 function rgbToHexStr(r: number, g: number, b: number): string {
   const c = (n: number) =>
@@ -336,6 +440,7 @@ export default function LauncherStudio({
     palette: DEFAULT_STOCK_PALETTE,
     leftCardMode: 'speedometer-road',
     carGraphic: 'generic',
+    carColor: 'default',
     homeLayout: 'classic',
     middleCardMode: 'bt-status',
     speedUnit: 'KMH',
@@ -424,6 +529,50 @@ export default function LauncherStudio({
   );
 
   const palette = launcherCfg.palette;
+  const activeCarGraphic: CarGraphic = launcherCfg.carGraphic || 'generic';
+  const activeCarColorPreset =
+    CAR_COLOR_PRESETS.find((c) => c.id === (launcherCfg.carColor || 'default')) ||
+    CAR_COLOR_PRESETS[0];
+  const baseCarImgSrc =
+    activeCarGraphic === 'fusion'
+      ? fusionCarRoadImg
+      : activeCarGraphic === 'truck'
+      ? genericTruckRoadImg
+      : activeCarGraphic === 'suv'
+      ? genericSuvRoadImg
+      : genericCarRoadImg;
+  const maskCarImgSrc =
+    activeCarGraphic === 'fusion'
+      ? maskCarFusionImg
+      : activeCarGraphic === 'truck'
+      ? maskCarTruckImg
+      : activeCarGraphic === 'suv'
+      ? maskCarSuvImg
+      : maskCarGenericImg;
+  const [tintedCarImgSrc, setTintedCarImgSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeCarColorPreset.id === 'default') {
+      setTintedCarImgSrc(null);
+      return;
+    }
+    let cancelled = false;
+    renderTintedCarDataUrl(
+      activeCarGraphic,
+      baseCarImgSrc,
+      maskCarImgSrc,
+      activeCarColorPreset.hex
+    )
+      .then((url) => {
+        if (!cancelled) setTintedCarImgSrc(url);
+      })
+      .catch(() => {
+        if (!cancelled) setTintedCarImgSrc(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCarGraphic, activeCarColorPreset.id, activeCarColorPreset.hex, baseCarImgSrc, maskCarImgSrc]);
   const currentTrack = DEMO_TRACKS[simTrackIdx];
   const currentStation = DEMO_STATIONS[simStationIdx];
   const freeformCmd = `adb -s ${headUnitIp}:${headUnitPort} shell settings put global enable_freeform_support 1`;
@@ -454,6 +603,22 @@ export default function LauncherStudio({
       {
         src: fusionCarRoadImg,
         path: 'app/src/main/res/drawable-nodpi/bg_car_fusion_road.jpg',
+      },
+      {
+        src: maskCarGenericImg,
+        path: 'app/src/main/res/drawable-nodpi/mask_car_generic_road.png',
+      },
+      {
+        src: maskCarTruckImg,
+        path: 'app/src/main/res/drawable-nodpi/mask_car_truck_road.png',
+      },
+      {
+        src: maskCarSuvImg,
+        path: 'app/src/main/res/drawable-nodpi/mask_car_suv_road.png',
+      },
+      {
+        src: maskCarFusionImg,
+        path: 'app/src/main/res/drawable-nodpi/mask_car_fusion_road.png',
       },
     ];
     for (const art of carArtworks) {
@@ -1003,15 +1168,7 @@ export default function LauncherStudio({
                 <>
                   {/* Highway Vehicle Artwork (Car, Truck, SUV, or Fusion) */}
                   <img
-                    src={
-                      launcherCfg.carGraphic === 'fusion'
-                        ? fusionCarRoadImg
-                        : launcherCfg.carGraphic === 'truck'
-                        ? genericTruckRoadImg
-                        : launcherCfg.carGraphic === 'suv'
-                        ? genericSuvRoadImg
-                        : genericCarRoadImg
-                    }
+                    src={tintedCarImgSrc || baseCarImgSrc}
                     alt={
                       launcherCfg.carGraphic === 'fusion'
                         ? 'Fusion on neon blue highway'
@@ -2702,6 +2859,45 @@ export default function LauncherStudio({
                   </div>
 
                   <div className="space-y-1">
+                    <div className="flex items-center justify-between text-xs sm:text-sm font-mono font-semibold text-white/85">
+                      <span>VEHICLE COLOUR</span>
+                      <span className="font-sans text-[11px] sm:text-xs font-semibold text-white/75">
+                        {activeCarColorPreset.name}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-9 gap-1 items-center py-0.5">
+                      {CAR_COLOR_PRESETS.map((swatch) => {
+                        const isSelected = activeCarColorPreset.id === swatch.id;
+                        return (
+                          <button
+                            key={swatch.id}
+                            type="button"
+                            title={swatch.name}
+                            aria-label={`Vehicle colour ${swatch.name}`}
+                            onClick={() =>
+                              setLauncherCfg((prev) => ({
+                                ...prev,
+                                carColor: swatch.id,
+                              }))
+                            }
+                            style={{
+                              background:
+                                swatch.id === 'default'
+                                  ? 'linear-gradient(135deg, #E2E8F0 0%, #1E5EFF 100%)'
+                                  : swatch.hex,
+                            }}
+                            className={`mx-auto w-6 h-6 sm:w-7 sm:h-7 rounded-full transition-transform cursor-pointer ${
+                              isSelected
+                                ? 'ring-2 ring-white ring-offset-1 ring-offset-indigo-950 scale-110'
+                                : 'border border-white/40 hover:scale-105'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
                     <div className="text-xs sm:text-sm font-mono font-semibold text-white/85">
                       BOTTOM DOCK ICONS
                     </div>
@@ -3231,6 +3427,47 @@ export default function LauncherStudio({
                     {car.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Vehicle Colour
+                </label>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {activeCarColorPreset.name}
+                </span>
+              </div>
+              <div className="grid grid-cols-9 gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+                {CAR_COLOR_PRESETS.map((swatch) => {
+                  const isSelected = activeCarColorPreset.id === swatch.id;
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      title={swatch.name}
+                      aria-label={`Default vehicle colour ${swatch.name}`}
+                      onClick={() =>
+                        setLauncherCfg((prev) => ({
+                          ...prev,
+                          carColor: swatch.id,
+                        }))
+                      }
+                      style={{
+                        background:
+                          swatch.id === 'default'
+                            ? 'linear-gradient(135deg, #E2E8F0 0%, #1E5EFF 100%)'
+                            : swatch.hex,
+                      }}
+                      className={`mx-auto w-6 h-6 rounded-full transition-transform cursor-pointer ${
+                        isSelected
+                          ? 'ring-2 ring-sky-500 dark:ring-white ring-offset-2 ring-offset-slate-100 dark:ring-offset-slate-950 scale-110'
+                          : 'border border-slate-400/50 hover:scale-105'
+                      }`}
+                    />
+                  );
+                })}
               </div>
             </div>
           </div>

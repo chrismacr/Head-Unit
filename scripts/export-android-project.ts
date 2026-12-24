@@ -116,6 +116,38 @@ const carArtworks = [
     ),
     label: 'Fusion car artwork',
   },
+  {
+    src: path.resolve(process.cwd(), 'src/assets/images/mask_car_generic.png'),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/mask_car_generic_road.png'
+    ),
+    label: 'generic car paint mask',
+  },
+  {
+    src: path.resolve(process.cwd(), 'src/assets/images/mask_car_truck.png'),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/mask_car_truck_road.png'
+    ),
+    label: 'truck paint mask',
+  },
+  {
+    src: path.resolve(process.cwd(), 'src/assets/images/mask_car_suv.png'),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/mask_car_suv_road.png'
+    ),
+    label: 'SUV paint mask',
+  },
+  {
+    src: path.resolve(process.cwd(), 'src/assets/images/mask_car_fusion.png'),
+    dst: path.join(
+      outDir,
+      'app/src/main/res/drawable-nodpi/mask_car_fusion_road.png'
+    ),
+    label: 'Fusion paint mask',
+  },
 ];
 
 for (const art of carArtworks) {

@@ -17,8 +17,36 @@ export type RadioPackage =
   | 'com.hcn.autoradio';
 export type LeftCardMode = 'speedometer-road' | 'comaps-map';
 export type CarGraphic = 'generic' | 'truck' | 'suv' | 'fusion';
+export type CarColor =
+  | 'default'
+  | 'white'
+  | 'silver'
+  | 'grey'
+  | 'black'
+  | 'blue'
+  | 'red'
+  | 'green'
+  | 'amber';
 export type HomeLayout = 'classic' | 'center-speed';
 export type MiddleCardMode = 'bt-status' | 'navradio-widget';
+
+export interface CarColorPreset {
+  id: CarColor;
+  name: string;
+  hex: string;
+}
+
+export const CAR_COLOR_PRESETS: CarColorPreset[] = [
+  { id: 'default', name: 'Stock', hex: '#94A3B8' },
+  { id: 'white', name: 'Pearl White', hex: '#F3F6FA' },
+  { id: 'silver', name: 'Metallic Silver', hex: '#B4C0CF' },
+  { id: 'grey', name: 'Graphite Grey', hex: '#525D6E' },
+  { id: 'black', name: 'Jet Black', hex: '#181D27' },
+  { id: 'blue', name: 'Cobalt Blue', hex: '#1E5EFF' },
+  { id: 'red', name: 'Crimson Red', hex: '#D9232E' },
+  { id: 'green', name: 'Emerald Green', hex: '#15803D' },
+  { id: 'amber', name: 'Sunset Orange', hex: '#EA580C' },
+];
 
 export interface LauncherPalette {
   background: string;
@@ -642,6 +670,7 @@ export interface LauncherProjectConfig {
   palette: LauncherPalette;
   leftCardMode: LeftCardMode;
   carGraphic?: CarGraphic;
+  carColor?: CarColor;
   homeLayout?: HomeLayout;
   middleCardMode: MiddleCardMode;
   speedUnit: SpeedUnit;
@@ -2992,6 +3021,8 @@ import android.media.ToneGenerator
 import android.text.Editable
 import android.text.TextWatcher
 import android.graphics.Rect
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
@@ -3061,6 +3092,12 @@ data class ThemePreset(
     val accentSoft: String
 )
 
+data class CarColorPreset(
+    val id: String,
+    val name: String,
+    val hex: String
+)
+
 /**
  * Custom 1280x720 Landscape Car Launcher matching your Stock ZA001 3-Column Glass Layout:
  * - Left Hero Card: Live GPS Speedometer + OpenStreetMap / 1-Tap Freeform CoMaps PiP
@@ -3090,6 +3127,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_LAST_LAT = "launcher_last_lat"
         private const val KEY_LAST_LON = "launcher_last_lon"
         private const val KEY_CAR_GRAPHIC = "launcher_car_graphic"
+        private const val KEY_CAR_COLOR = "launcher_car_color"
         private const val KEY_HOME_LAYOUT = "launcher_home_layout"
         private const val LAYOUT_CLASSIC = "classic"
         private const val LAYOUT_CENTER_SPEED = "center_speed"
@@ -3118,6 +3156,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
               ? cfg.carGraphic
               : 'generic'
           }"
+        private const val DEFAULT_CAR_COLOR = "${
+            CAR_COLOR_PRESETS.some((c) => c.id === cfg.carColor) ? cfg.carColor : 'default'
+          }"
         private const val DEFAULT_HOME_LAYOUT = "${cfg.homeLayout === 'center-speed' ? 'center_speed' : 'classic'}"
         private const val USE_MPH = ${cfg.speedUnit === 'MPH' ? 'true' : 'false'}
         private const val DEFAULT_SHOW_MAP = ${cfg.leftCardMode === 'comaps-map' ? 'true' : 'false'}
@@ -3134,6 +3175,18 @@ ${kotlinMaterialIconEntries}
 
     private val themePresets = listOf(
 ${kotlinThemePresets}
+    )
+
+    private val carColorPresets = listOf(
+        CarColorPreset("default", "Stock", "#94A3B8"),
+        CarColorPreset("white", "Pearl White", "#F3F6FA"),
+        CarColorPreset("silver", "Metallic Silver", "#B4C0CF"),
+        CarColorPreset("grey", "Graphite Grey", "#525D6E"),
+        CarColorPreset("black", "Jet Black", "#181D27"),
+        CarColorPreset("blue", "Cobalt Blue", "#1E5EFF"),
+        CarColorPreset("red", "Crimson Red", "#D9232E"),
+        CarColorPreset("green", "Emerald Green", "#15803D"),
+        CarColorPreset("amber", "Sunset Orange", "#EA580C")
     )
 
     private lateinit var appWidgetManager: AppWidgetManager
@@ -3236,6 +3289,8 @@ ${kotlinThemePresets}
     private lateinit var btnCarTruck: TextView
     private lateinit var btnCarSuv: TextView
     private lateinit var btnCarFusion: TextView
+    private lateinit var txtCarColorLabel: TextView
+    private lateinit var carColorSwatches: List<View>
     private lateinit var themeButtons: List<LinearLayout>
     private lateinit var themeDots: List<View>
     private lateinit var themeLabels: List<TextView>
@@ -3274,6 +3329,10 @@ ${kotlinThemePresets}
     private var showMapCard = DEFAULT_SHOW_MAP
     private var navLaunchMode = NAV_MODE_IN_CARD
     private var carGraphic = DEFAULT_CAR_GRAPHIC
+    private var carColor = DEFAULT_CAR_COLOR
+    private var cachedCarBitmapKey = ""
+    private var cachedCarBitmap: Bitmap? = null
+    private var carRenderToken = 0
     private var homeLayout = DEFAULT_HOME_LAYOUT
     private var currentThemeId = DEFAULT_THEME_ID
     private var selectedIconPickerSlot = 0
@@ -3517,6 +3576,18 @@ ${kotlinThemePresets}
         btnCarTruck = findViewById(R.id.btnCarTruck)
         btnCarSuv = findViewById(R.id.btnCarSuv)
         btnCarFusion = findViewById(R.id.btnCarFusion)
+        txtCarColorLabel = findViewById(R.id.txtCarColorLabel)
+        carColorSwatches = listOf(
+            findViewById(R.id.btnCarColor0),
+            findViewById(R.id.btnCarColor1),
+            findViewById(R.id.btnCarColor2),
+            findViewById(R.id.btnCarColor3),
+            findViewById(R.id.btnCarColor4),
+            findViewById(R.id.btnCarColor5),
+            findViewById(R.id.btnCarColor6),
+            findViewById(R.id.btnCarColor7),
+            findViewById(R.id.btnCarColor8)
+        )
         themeButtons = listOf(
             findViewById(R.id.btnTheme0),
             findViewById(R.id.btnTheme1),
@@ -3585,6 +3656,7 @@ ${kotlinThemePresets}
         showMapCard = prefs.getBoolean(KEY_SHOW_MAP, DEFAULT_SHOW_MAP)
         navLaunchMode = prefs.getString(KEY_NAV_LAUNCH_MODE, NAV_MODE_IN_CARD) ?: NAV_MODE_IN_CARD
         carGraphic = prefs.getString(KEY_CAR_GRAPHIC, DEFAULT_CAR_GRAPHIC) ?: DEFAULT_CAR_GRAPHIC
+        carColor = prefs.getString(KEY_CAR_COLOR, DEFAULT_CAR_COLOR) ?: DEFAULT_CAR_COLOR
         homeLayout = prefs.getString(KEY_HOME_LAYOUT, DEFAULT_HOME_LAYOUT) ?: DEFAULT_HOME_LAYOUT
         currentThemeId = prefs.getString(KEY_THEME_ID, DEFAULT_THEME_ID) ?: DEFAULT_THEME_ID
         txtSpeedUnit.text = if (useMph) "mph" else "km/h"
@@ -4493,6 +4565,15 @@ ${kotlinThemePresets}
             syncSettingsOverlayUi()
         }
 
+        carColorPresets.forEachIndexed { idx, preset ->
+            carColorSwatches[idx].setOnClickListener {
+                carColor = preset.id
+                prefs.edit().putString(KEY_CAR_COLOR, preset.id).apply()
+                applyCarGraphic()
+                syncSettingsOverlayUi()
+            }
+        }
+
         findViewById<View>(R.id.btnOpenDockIcons).setOnClickListener {
             launcherSettingsOverlay.visibility = View.GONE
             openMaterialIconPickerOverlay(0)
@@ -4576,15 +4657,141 @@ ${kotlinThemePresets}
         }
     }
 
-    private fun applyCarGraphic() {
-        imgCarRoad.setImageResource(
-            when (carGraphic) {
-                "fusion" -> R.drawable.bg_car_fusion_road
-                "truck" -> R.drawable.bg_car_truck_road
-                "suv" -> R.drawable.bg_car_suv_road
-                else -> R.drawable.bg_car_generic_road
+    private fun baseCarDrawableRes(graphic: String): Int = when (graphic) {
+        "fusion" -> R.drawable.bg_car_fusion_road
+        "truck" -> R.drawable.bg_car_truck_road
+        "suv" -> R.drawable.bg_car_suv_road
+        else -> R.drawable.bg_car_generic_road
+    }
+
+    private fun maskCarDrawableRes(graphic: String): Int = when (graphic) {
+        "fusion" -> R.drawable.mask_car_fusion_road
+        "truck" -> R.drawable.mask_car_truck_road
+        "suv" -> R.drawable.mask_car_suv_road
+        else -> R.drawable.mask_car_generic_road
+    }
+
+    private fun renderTintedCarBitmap(graphic: String, colorHex: String): Bitmap? {
+        return try {
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = 2
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-        )
+            val src = BitmapFactory.decodeResource(resources, baseCarDrawableRes(graphic), opts) ?: return null
+            val rawMask = BitmapFactory.decodeResource(resources, maskCarDrawableRes(graphic)) ?: return src
+            val mask = if (rawMask.width == src.width && rawMask.height == src.height) {
+                rawMask
+            } else {
+                Bitmap.createScaledBitmap(rawMask, src.width, src.height, true).also {
+                    if (rawMask != it) rawMask.recycle()
+                }
+            }
+
+            val w = src.width
+            val h = src.height
+            val srcPixels = IntArray(w * h)
+            val maskPixels = IntArray(w * h)
+            src.getPixels(srcPixels, 0, w, 0, 0, w, h)
+            mask.getPixels(maskPixels, 0, w, 0, 0, w, h)
+            src.recycle()
+            mask.recycle()
+
+            val targetInt = Color.parseColor(colorHex)
+            val tr = Color.red(targetInt) / 255.0
+            val tg = Color.green(targetInt) / 255.0
+            val tb = Color.blue(targetInt) / 255.0
+            val targetLum = 0.299 * tr + 0.587 * tg + 0.114 * tb
+            val isFusion = graphic == "fusion"
+
+            for (i in srcPixels.indices) {
+                val a = maskPixels[i] and 0xFF
+                if (a == 0) continue
+                val px = srcPixels[i]
+                val sr = ((px shr 16) and 0xFF) / 255.0
+                val sg = ((px shr 8) and 0xFF) / 255.0
+                val sb = (px and 0xFF) / 255.0
+
+                val lum = if (isFusion) {
+                    val rawLum = 0.18 * sr + 0.30 * sg + 0.52 * sb
+                    ((rawLum - 0.10) / 0.78).coerceIn(0.08, 1.0)
+                } else {
+                    val rawLum = 0.299 * sr + 0.587 * sg + 0.114 * sb
+                    ((rawLum - 0.12) / 0.84).coerceIn(0.10, 1.0)
+                }
+
+                val shade = 0.16 + 1.12 * Math.pow(lum, 0.92)
+                var nr = tr * shade
+                var ng = tg * shade
+                var nb = tb * shade
+
+                if (lum > 0.74) {
+                    val specT = (lum - 0.74) / 0.26
+                    val specStrength = (if (targetLum < 0.22) 0.58 else 0.42) * Math.pow(specT, 1.5)
+                    nr = nr * (1.0 - specStrength) + 0.94 * specStrength
+                    ng = ng * (1.0 - specStrength) + 0.97 * specStrength
+                    nb = nb * (1.0 - specStrength) + 1.00 * specStrength
+                }
+
+                if (lum < 0.35) {
+                    val shadowT = ((0.35 - lum) / 0.35) * 0.22
+                    nr = nr * (1.0 - shadowT) + 0.08 * shadowT
+                    ng = ng * (1.0 - shadowT) + 0.22 * shadowT
+                    nb = nb * (1.0 - shadowT) + 0.48 * shadowT
+                }
+
+                val alpha = a / 255.0
+                val fr = (sr * (1.0 - alpha) + nr.coerceIn(0.0, 1.0) * alpha) * 255.0
+                val fg = (sg * (1.0 - alpha) + ng.coerceIn(0.0, 1.0) * alpha) * 255.0
+                val fb = (sb * (1.0 - alpha) + nb.coerceIn(0.0, 1.0) * alpha) * 255.0
+
+                srcPixels[i] = (0xFF shl 24) or
+                    (fr.toInt().coerceIn(0, 255) shl 16) or
+                    (fg.toInt().coerceIn(0, 255) shl 8) or
+                    fb.toInt().coerceIn(0, 255)
+            }
+
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                setPixels(srcPixels, 0, w, 0, 0, w, h)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun applyCarGraphic() {
+        val graphic = carGraphic
+        val colorId = carColor
+        val preset = carColorPresets.firstOrNull { it.id == colorId }
+        if (preset == null || preset.id == "default") {
+            carRenderToken++
+            imgCarRoad.setImageResource(baseCarDrawableRes(graphic))
+            return
+        }
+
+        val cacheKey = "\$graphic:\$colorId"
+        val existing = cachedCarBitmap
+        if (cacheKey == cachedCarBitmapKey && existing != null && !existing.isRecycled) {
+            imgCarRoad.setImageBitmap(existing)
+            return
+        }
+
+        val token = ++carRenderToken
+        uiScope.launch(Dispatchers.Default) {
+            val bmp = renderTintedCarBitmap(graphic, preset.hex)
+            runOnUiThread {
+                if (token != carRenderToken) {
+                    bmp?.recycle()
+                    return@runOnUiThread
+                }
+                if (bmp != null) {
+                    cachedCarBitmapKey = cacheKey
+                    cachedCarBitmap = bmp
+                    imgCarRoad.setImageBitmap(bmp)
+                } else {
+                    imgCarRoad.setImageResource(baseCarDrawableRes(graphic))
+                }
+            }
+        }
     }
 
     private fun applyHomeLayout() {
@@ -4637,6 +4844,32 @@ ${kotlinThemePresets}
         stylePillButton(btnCarTruck, carGraphic == "truck")
         stylePillButton(btnCarSuv, carGraphic == "suv")
         stylePillButton(btnCarFusion, carGraphic == "fusion")
+
+        val activeCarColor = carColorPresets.firstOrNull { it.id == carColor } ?: carColorPresets[0]
+        txtCarColorLabel.text = activeCarColor.name
+        carColorPresets.forEachIndexed { idx, preset ->
+            val isSelected = activeCarColor.id == preset.id
+            val strokePx = ((if (isSelected) 3f else 1.5f) * density).toInt()
+            val strokeColor = Color.parseColor(if (isSelected) "#FFFFFF" else "#66FFFFFF")
+            val bg = if (preset.id == "default") {
+                GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.parseColor("#E2E8F0"), Color.parseColor("#1E5EFF"))
+                ).apply {
+                    shape = GradientDrawable.OVAL
+                    setStroke(strokePx, strokeColor)
+                }
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(preset.hex))
+                    setStroke(strokePx, strokeColor)
+                }
+            }
+            carColorSwatches[idx].background = bg
+            carColorSwatches[idx].scaleX = if (isSelected) 1.12f else 1.0f
+            carColorSwatches[idx].scaleY = if (isSelected) 1.12f else 1.0f
+        }
 
         themePresets.forEachIndexed { idx, preset ->
             val isSelected = currentThemeId == preset.id
@@ -8130,7 +8363,7 @@ ${dockButtonsXml}
                 android:layout_weight="1"
                 android:background="@drawable/bg_settings_card"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <!-- Speedometer Units -->
                 <TextView
@@ -8139,13 +8372,13 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="SPEEDOMETER UNITS"
                     android:textColor="#D9FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="5dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -8160,7 +8393,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="km/h"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -8174,7 +8407,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="mph"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -8190,13 +8423,13 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="HOME LAYOUT"
                     android:textColor="#D9FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="5dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -8211,7 +8444,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Classic"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -8225,7 +8458,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Center Speed"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -8241,13 +8474,13 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="SPEED CARD VIEW"
                     android:textColor="#D9FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="5dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -8262,7 +8495,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Car &amp; Speed"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -8276,7 +8509,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="CoMaps PiP"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -8292,13 +8525,13 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="CAR GRAPHIC"
                     android:textColor="#D9FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="5dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -8313,7 +8546,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Car"
                         android:textColor="#FFFFFF"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -8328,7 +8561,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Truck"
                         android:textColor="#FFFFFF"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -8343,7 +8576,7 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="SUV"
                         android:textColor="#FFFFFF"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -8357,8 +8590,76 @@ ${dockButtonsXml}
                         android:gravity="center"
                         android:text="Fusion"
                         android:textColor="#FFFFFF"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Vehicle Colour -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:text="VEHICLE COLOUR"
+                        android:textColor="#D9FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtCarColorLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Stock"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor0" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor1" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor2" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor3" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor4" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor5" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor6" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor7" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
+                    <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                        <View android:id="@+id/btnCarColor8" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:clickable="true" android:focusable="true" />
+                    </FrameLayout>
                 </LinearLayout>
 
                 <View
@@ -8373,14 +8674,14 @@ ${dockButtonsXml}
                     android:fontFamily="monospace"
                     android:text="BOTTOM DOCK ICONS"
                     android:textColor="#D9FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
                     android:id="@+id/btnOpenDockIcons"
                     android:layout_width="match_parent"
-                    android:layout_height="50dp"
-                    android:layout_marginTop="5dp"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="4dp"
                     android:background="@drawable/bg_pill_inactive"
                     android:clickable="true"
                     android:focusable="true"
@@ -8389,8 +8690,8 @@ ${dockButtonsXml}
                     android:paddingHorizontal="16dp">
 
                     <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
                         android:contentDescription="Dock Icons"
                         android:src="@drawable/ic_dock_apps" />
 
@@ -8400,7 +8701,7 @@ ${dockButtonsXml}
                         android:layout_marginStart="10dp"
                         android:text="Change Dock Icons (Material Icons)"
                         android:textColor="#FFFFFF"
-                        android:textSize="19sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
