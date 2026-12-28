@@ -1718,6 +1718,7 @@ object AlbumArtFetcher {
 
   const mediaMonitorServiceKt = `package ${cfg.packageId}
 
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
@@ -1862,6 +1863,16 @@ class MediaMonitorService : NotificationListenerService() {
     private val trackedCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
     @Volatile
     private var lastRadioNotifLogo: Bitmap? = null
+    @Volatile
+    private var lastRadioNotifSig: String = ""
+    @Volatile
+    private var lastRadioNotifPostedAtMs: Long = 0L
+    @Volatile
+    private var lastRadioMetaSig: String = ""
+    @Volatile
+    private var lastRadioMetaChangedAtMs: Long = 0L
+    @Volatile
+    private var radioUsesMetadataArt: Boolean = false
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -1875,9 +1886,9 @@ class MediaMonitorService : NotificationListenerService() {
         try {
             activeNotifications?.forEach { sbn ->
                 if (isRadioPackage(sbn.packageName ?: "")) {
-                    extractBitmapFromNotification(sbn)?.let { bmp ->
-                        lastRadioNotifLogo = bmp
-                    }
+                    lastRadioNotifLogo = extractBitmapFromNotification(sbn)
+                    lastRadioNotifSig = extractNotificationSignature(sbn)
+                    lastRadioNotifPostedAtMs = SystemClock.elapsedRealtime()
                 }
             }
         } catch (_: Throwable) {
@@ -1897,16 +1908,80 @@ class MediaMonitorService : NotificationListenerService() {
         val pkg = sbn.packageName ?: return
         if (!isRadioPackage(pkg)) return
         val bmp = extractBitmapFromNotification(sbn)
-        if (bmp != null) {
-            lastRadioNotifLogo = bmp
-            val ctrl = activeController
-            if (ctrl != null && isRadioPackage(ctrl.packageName ?: "")) {
-                publishFromController(ctrl)
-            } else if (currentState.isRadio) {
-                currentState = currentState.copy(embeddedArtwork = bmp)
-                listener?.invoke(currentState)
+        val sig = extractNotificationSignature(sbn)
+        // Always update (including clearing to null when a station has no logo)
+        lastRadioNotifLogo = bmp
+        lastRadioNotifSig = sig
+        lastRadioNotifPostedAtMs = SystemClock.elapsedRealtime()
+        val ctrl = activeController
+        if (ctrl != null && isRadioPackage(ctrl.packageName ?: "")) {
+            publishFromController(ctrl)
+        } else if (currentState.isRadio && !radioUsesMetadataArt) {
+            val currentSig = extractStationSignature(currentState.title, currentState.artist)
+            val matches = sig.isEmpty() || currentSig.isEmpty() || sig == currentSig
+            currentState = currentState.copy(embeddedArtwork = if (matches) bmp else null)
+            listener?.invoke(currentState)
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        super.onNotificationRemoved(sbn)
+        if (sbn == null) return
+        val pkg = sbn.packageName ?: return
+        if (!isRadioPackage(pkg)) return
+        lastRadioNotifLogo = null
+        lastRadioNotifSig = ""
+        lastRadioNotifPostedAtMs = 0L
+        val ctrl = activeController
+        if (ctrl != null && isRadioPackage(ctrl.packageName ?: "")) {
+            publishFromController(ctrl)
+        } else if (currentState.isRadio && !radioUsesMetadataArt) {
+            currentState = currentState.copy(embeddedArtwork = null)
+            listener?.invoke(currentState)
+        }
+    }
+
+    private fun extractNotificationSignature(sbn: StatusBarNotification): String {
+        val extras = sbn.notification?.extras ?: return ""
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        val sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val combinedSecond = listOfNotNull(text, sub).joinToString(" ")
+        return extractStationSignature(title, combinedSecond)
+    }
+
+    private fun extractStationSignature(first: String?, second: String?): String {
+        val combined = listOfNotNull(first, second).joinToString(" ")
+        findFrequencyToken(combined)?.let { return it }
+        val genericNames = setOf("fm radio", "am radio", "radio", "navradio", "navradio+", "no media playing")
+        val cleanedFirst = first?.trim()?.lowercase().orEmpty()
+        if (cleanedFirst.isNotEmpty() && cleanedFirst !in genericNames) return cleanedFirst
+        val cleanedSecond = second?.trim()?.lowercase().orEmpty()
+        if (cleanedSecond.isNotEmpty() && cleanedSecond !in genericNames) return cleanedSecond
+        return ""
+    }
+
+    private fun findFrequencyToken(text: String): String? {
+        if (text.isBlank()) return null
+        val tokens = text.split(' ', '\\t', '\\n', '|', '-', '/', '(', ')', '[', ']')
+        for (raw in tokens) {
+            val cleaned = raw.lowercase()
+                .removeSuffix("mhz")
+                .removeSuffix("khz")
+                .removeSuffix("fm")
+                .removeSuffix("am")
+                .replace(',', '.')
+                .trim()
+            val dotIdx = cleaned.indexOf('.')
+            if (dotIdx in 2..3 && dotIdx == cleaned.lastIndexOf('.')) {
+                val whole = cleaned.substring(0, dotIdx)
+                val frac = cleaned.substring(dotIdx + 1)
+                if (whole.all { it.isDigit() } && frac.length in 1..2 && frac.all { it.isDigit() }) {
+                    return whole + "." + frac
+                }
             }
         }
+        return null
     }
 
     private fun drawableToBitmap(drawable: Drawable?): Bitmap? {
@@ -2073,11 +2148,37 @@ class MediaMonitorService : NotificationListenerService() {
         val artUri = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
-        val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        val metaArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
             ?: decodeUriBitmap(artUri)
-            ?: if (radio) lastRadioNotifLogo else null
+        val art = if (radio) {
+            val stationSig = extractStationSignature(title, artist)
+            if (stationSig.isNotEmpty() && stationSig != lastRadioMetaSig) {
+                lastRadioMetaSig = stationSig
+                lastRadioMetaChangedAtMs = SystemClock.elapsedRealtime()
+                if (lastRadioNotifSig.isNotEmpty() && lastRadioNotifSig != stationSig) {
+                    lastRadioNotifLogo = null
+                }
+            }
+            if (metaArt != null) {
+                radioUsesMetadataArt = true
+                metaArt
+            } else if (radioUsesMetadataArt) {
+                // Radio app supplies logos via MediaMetadata; null means this station has no logo
+                null
+            } else {
+                val notifLogo = lastRadioNotifLogo
+                val notifMatches = when {
+                    notifLogo == null -> false
+                    lastRadioNotifSig.isNotEmpty() && stationSig.isNotEmpty() -> lastRadioNotifSig == stationSig
+                    else -> lastRadioNotifPostedAtMs >= lastRadioMetaChangedAtMs - 150L
+                }
+                if (notifMatches) notifLogo else null
+            }
+        } else {
+            metaArt
+        }
         val pb = controller.playbackState
         val playing = pb?.state == PlaybackState.STATE_PLAYING
         val posMs = (pb?.position ?: 0L).coerceAtLeast(0L)
