@@ -7086,9 +7086,9 @@ ${kotlinThemePresets}
         if (isRadio && logo != null) {
             imgRadioStationLogo.setImageBitmap(logo)
             radioLogoFrame.visibility = View.VISIBLE
-            txtTrackTitle.textSize = 24f
-            txtTrackTitle.maxLines = 1
-            txtTrackArtist.textSize = 17f
+            txtTrackTitle.textSize = 28f
+            txtTrackTitle.maxLines = 2
+            txtTrackArtist.textSize = 20f
         } else {
             imgRadioStationLogo.setImageDrawable(null)
             radioLogoFrame.visibility = View.GONE
@@ -8711,17 +8711,15 @@ ${kotlinThemePresets}
                 android:layout_weight="32.5"
                 android:orientation="vertical">
 
-                    <!-- RIGHT HERO CARD: Shared Dynamic Bluetooth Music & NavRadio+ Card -->
+                    <!-- RIGHT HERO CARD: Full-Height Dynamic Bluetooth Music & NavRadio+ Card -->
                     <LinearLayout
                         android:id="@+id/rightMusicCard"
                         android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_marginBottom="12dp"
-                        android:layout_weight="72"
+                        android:layout_height="match_parent"
                         android:background="@drawable/bg_music_card"
                         android:gravity="center_horizontal"
                         android:orientation="vertical"
-                        android:padding="14dp">
+                        android:padding="16dp">
 
                         <!-- Top 2 Source Buttons: Left = BT Music, Right = Radio -->
                         <LinearLayout
@@ -8802,12 +8800,12 @@ ${kotlinThemePresets}
                         <FrameLayout
                             android:id="@+id/radioLogoFrame"
                             android:layout_width="wrap_content"
-                            android:layout_height="84dp"
+                            android:layout_height="156dp"
                             android:layout_gravity="center_horizontal"
-                            android:layout_marginBottom="10dp"
+                            android:layout_marginBottom="14dp"
                             android:background="@drawable/bg_radio_logo_badge"
                             android:clipToOutline="true"
-                            android:padding="6dp"
+                            android:padding="10dp"
                             android:visibility="gone">
 
                             <ImageView
@@ -8816,7 +8814,8 @@ ${kotlinThemePresets}
                                 android:layout_height="match_parent"
                                 android:adjustViewBounds="true"
                                 android:contentDescription="Radio Station Logo"
-                                android:maxWidth="220dp"
+                                android:maxWidth="310dp"
+                                android:minWidth="120dp"
                                 android:scaleType="fitCenter" />
                         </FrameLayout>
 
@@ -8852,9 +8851,9 @@ ${kotlinThemePresets}
                         <${cfg.packageId}.AudioVisualizerView
                             android:id="@+id/mediaVisualizer"
                             android:layout_width="match_parent"
-                            android:layout_height="38dp"
+                            android:layout_height="46dp"
                             android:layout_marginHorizontal="10dp"
-                            android:layout_marginBottom="10dp" />
+                            android:layout_marginBottom="12dp" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -8894,12 +8893,6 @@ ${kotlinThemePresets}
                                 android:src="@drawable/ic_media_next" />
                         </LinearLayout>
                     </LinearLayout>
-
-                <!-- Lower 28% Spacer (Preserves Exact Card Size & Position) -->
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="28" />
             </LinearLayout>
                 </LinearLayout>
         </FrameLayout>

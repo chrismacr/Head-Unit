@@ -1447,7 +1447,7 @@ export default function LauncherStudio({
                         : `linear-gradient(145deg, ${palette.accentSoft}B8 0%, ${palette.surfaceAlt}C8 100%)`,
                     borderColor: `${palette.border}55`,
                   }}
-                  className="flex-[72] rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all select-none"
+                  className="flex-1 rounded-2xl border backdrop-blur-md p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between min-h-0 min-w-0 transition-all select-none"
                 >
                   {/* Translucent top-right watermark switches dynamically between Music & Radio */}
                   <div className="pointer-events-none absolute -top-5 -right-5 w-24 h-24 rounded-full bg-white/10 flex items-center justify-center">
@@ -1531,29 +1531,29 @@ export default function LauncherStudio({
                       </div>
                     </div>
                   ) : (
-                    <div className="relative z-10 text-center px-1 space-y-1.5 my-0.5">
-                      <div className="flex items-center justify-center gap-2.5">
+                    <div className="relative z-10 text-center px-1 space-y-2.5 my-1">
+                      <div className="flex flex-col items-center justify-center gap-2">
                         <div
                           style={{
                             background: `linear-gradient(135deg, ${currentStation.bgFrom} 0%, ${currentStation.bgTo} 100%)`,
                           }}
-                          className="h-12 sm:h-14 px-3 rounded-xl border border-white/35 shadow-sm flex flex-col items-center justify-center shrink-0"
+                          className="h-24 sm:h-28 px-5 min-w-[148px] sm:min-w-[180px] rounded-2xl border border-white/35 shadow-md flex flex-col items-center justify-center shrink-0"
                         >
-                          <span className="text-sm sm:text-base font-black tracking-tight text-white leading-none">
+                          <span className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-none drop-shadow-sm">
                             {currentStation.callsign}
                           </span>
-                          <span className="text-[8px] sm:text-[9px] font-bold tracking-wider text-white/85 uppercase mt-0.5">
+                          <span className="text-[10px] sm:text-xs font-bold tracking-wider text-white/90 uppercase mt-1">
                             {currentStation.sub}
                           </span>
                         </div>
-                        <div className="text-left min-w-0">
-                          <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white leading-tight">
+                        <div className="min-w-0 max-w-full">
+                          <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-white leading-tight">
                             {currentStation.freq}{' '}
-                            <span className="text-xs sm:text-sm font-medium text-white/85">
+                            <span className="text-sm sm:text-base font-medium text-white/85">
                               MHz
                             </span>
                           </div>
-                          <div className="text-xs sm:text-sm font-medium text-white/90 truncate">
+                          <div className="text-sm sm:text-base font-medium text-white/90 truncate mt-0.5">
                             {currentStation.rds}
                           </div>
                         </div>
@@ -1661,9 +1661,6 @@ export default function LauncherStudio({
                     </button>
                   </div>
                 </div>
-
-              {/* Lower 28% Spacer (Preserves Exact Card Size & Position) */}
-              <div className="flex-[28] min-h-0" />
             </div>
           </div>
 
