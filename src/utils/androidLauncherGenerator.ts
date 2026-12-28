@@ -2732,6 +2732,181 @@ object PhoneBookManager {
 }
 `;
 
+  const compassDialViewKt = `package ${cfg.packageId}
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.util.AttributeSet
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+class CompassDialView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private var currentBearing = 0f
+    private var targetBearing = 0f
+    private var hasFix = false
+    private var accentColor = Color.parseColor("${palette.accent}")
+
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(64, 255, 255, 255)
+    }
+    private val innerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(38, 255, 255, 255)
+    }
+    private val majorTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(190, 255, 255, 255)
+    }
+    private val minorTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(72, 255, 255, 255)
+    }
+    private val cardinalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val northNeedlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F87171")
+    }
+    private val southNeedlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(195, 255, 255, 255)
+    }
+    private val pivotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val pivotRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = accentColor
+    }
+    private val needlePath = Path()
+
+    fun setBearing(deg: Float, gpsFix: Boolean) {
+        val norm = ((deg % 360f) + 360f) % 360f
+        targetBearing = norm
+        hasFix = gpsFix
+        postInvalidateOnAnimation()
+    }
+
+    fun setAccentColor(color: Int) {
+        accentColor = color
+        pivotRingPaint.color = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val density = resources.displayMetrics.density
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val radius = min(w, h) * 0.46f
+
+        // Smooth shortest-angle interpolation toward targetBearing
+        var diff = ((targetBearing - currentBearing + 540f) % 360f) - 180f
+        if (abs(diff) > 0.35f) {
+            currentBearing = ((currentBearing + diff * 0.22f) % 360f + 360f) % 360f
+            postInvalidateOnAnimation()
+        } else {
+            currentBearing = targetBearing
+        }
+
+        ringPaint.strokeWidth = 1.6f * density
+        majorTickPaint.strokeWidth = 2.0f * density
+        minorTickPaint.strokeWidth = 1.1f * density
+        pivotRingPaint.strokeWidth = 2.2f * density
+
+        canvas.drawCircle(cx, cy, radius, innerFillPaint)
+        canvas.drawCircle(cx, cy, radius, ringPaint)
+
+        // 36 tick marks around the perimeter
+        for (i in 0 until 36) {
+            val angleRad = Math.toRadians((i * 10 - 90).toDouble())
+            val isCardinal = i % 9 == 0
+            val isIntercardinal = i % 9 != 0 && i % 4.5 == 0.0
+            val tickLen = when {
+                isCardinal -> radius * 0.14f
+                isIntercardinal -> radius * 0.10f
+                else -> radius * 0.06f
+            }
+            val outer = radius - 3f * density
+            val inner = outer - tickLen
+            val cosA = cos(angleRad).toFloat()
+            val sinA = sin(angleRad).toFloat()
+            canvas.drawLine(
+                cx + inner * cosA,
+                cy + inner * sinA,
+                cx + outer * cosA,
+                cy + outer * sinA,
+                if (isCardinal) majorTickPaint else minorTickPaint
+            )
+        }
+
+        // Cardinal letters
+        cardinalPaint.textSize = (radius * 0.24f).coerceAtLeast(10f * density)
+        val fm = cardinalPaint.fontMetrics
+        val textCenterOffset = -(fm.ascent + fm.descent) * 0.5f
+        val labelRadius = radius * 0.69f
+        val cardinals = arrayOf("N" to -90.0, "E" to 0.0, "S" to 90.0, "W" to 180.0)
+        for ((lbl, deg) in cardinals) {
+            cardinalPaint.color = if (lbl == "N") Color.parseColor("#F87171") else Color.argb(225, 255, 255, 255)
+            val rad = Math.toRadians(deg)
+            val lx = cx + labelRadius * cos(rad).toFloat()
+            val ly = cy + labelRadius * sin(rad).toFloat() + textCenterOffset
+            canvas.drawText(lbl, lx, ly, cardinalPaint)
+        }
+
+        // Rotating heading needle
+        canvas.save()
+        canvas.rotate(currentBearing, cx, cy)
+        val needleHalfW = radius * 0.12f
+        val northTip = cy - radius * 0.54f
+        val southTip = cy + radius * 0.44f
+
+        needlePath.reset()
+        needlePath.moveTo(cx, northTip)
+        needlePath.lineTo(cx - needleHalfW, cy)
+        needlePath.lineTo(cx + needleHalfW, cy)
+        needlePath.close()
+        northNeedlePaint.alpha = if (hasFix) 255 else 155
+        canvas.drawPath(needlePath, northNeedlePaint)
+
+        needlePath.reset()
+        needlePath.moveTo(cx, southTip)
+        needlePath.lineTo(cx - needleHalfW, cy)
+        needlePath.lineTo(cx + needleHalfW, cy)
+        needlePath.close()
+        southNeedlePaint.alpha = if (hasFix) 210 else 115
+        canvas.drawPath(needlePath, southNeedlePaint)
+        canvas.restore()
+
+        // Center pivot
+        canvas.drawCircle(cx, cy, radius * 0.10f, pivotPaint)
+        canvas.drawCircle(cx, cy, radius * 0.13f, pivotRingPaint)
+    }
+}
+`;
+
   const weatherServiceKt = `package ${cfg.packageId}
 
 import android.content.Context
@@ -3058,6 +3233,7 @@ import android.text.TextWatcher
 import android.graphics.Rect
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
@@ -3073,6 +3249,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -3106,6 +3284,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class DockSlotDefault(
     val index: Int,
@@ -3153,6 +3332,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val KEY_BOUND_WIDGET_ID = "bound_widget_id"
         private const val KEY_BOUND_WIDGET_P2_TOP = "bound_widget_id_p2_top"
         private const val KEY_BOUND_WIDGET_P2_BOTTOM = "bound_widget_id_p2_bottom"
+        private const val KEY_BUILTIN_WIDGET_P2_TOP = "builtin_widget_p2_top"
+        private const val KEY_BUILTIN_WIDGET_P2_BOTTOM = "builtin_widget_p2_bottom"
+        private const val BUILTIN_WIDGET_TRIP = "gps_trip"
+        private const val BUILTIN_WIDGET_COMPASS = "gps_compass"
+        private const val KEY_TRIP_DISTANCE_M = "trip_distance_m"
+        private const val KEY_TRIP_SECONDS = "trip_drive_seconds"
+        private const val KEY_TRIP_MAX_MPS = "trip_max_speed_mps"
         private const val SLOT_MIDDLE = "middle"
         private const val SLOT_P2_TOP = "p2_top"
         private const val SLOT_P2_BOTTOM = "p2_bottom"
@@ -3394,6 +3580,31 @@ ${kotlinThemePresets}
     private var showingRadioSource = false
     private var btMusicUserSeeking = false
     private val bgSwitchHandler = Handler(Looper.getMainLooper())
+    private val tripWidgetBindings = LinkedHashMap<String, TripWidgetRefs>()
+    private val compassWidgetBindings = LinkedHashMap<String, CompassWidgetRefs>()
+    private var tripDistanceMeters = 0.0
+    private var tripDriveSeconds = 0L
+    private var tripMaxSpeedMps = 0f
+    private var lastTripLocation: Location? = null
+    private var lastTripMovingAtMs = 0L
+    private var lastTripSaveMs = 0L
+    private var lastCompassBearing = 0f
+    private var hasCompassBearing = false
+    private var lastAltitudeMeters = Double.NaN
+    private var lastGpsAccuracyM = Float.NaN
+    private val tripTimerRunnable = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            if (lastTripMovingAtMs > 0L && now - lastTripMovingAtMs <= 15_000L) {
+                tripDriveSeconds += 1L
+                refreshDrivingWidgetsUi()
+                if (now - lastTripSaveMs >= 10_000L) {
+                    persistTripStats()
+                }
+            }
+            bgSwitchHandler.postDelayed(this, 1000L)
+        }
+    }
     private val btMusicProgressRunnable = object : Runnable {
         override fun run() {
             if (::btMusicOverlay.isInitialized && btMusicOverlay.visibility == View.VISIBLE) {
@@ -3402,6 +3613,25 @@ ${kotlinThemePresets}
             }
         }
     }
+
+    private class TripWidgetRefs(
+        val txtDistance: TextView,
+        val txtDistanceUnit: TextView,
+        val txtTime: TextView,
+        val txtAvg: TextView,
+        val txtAvgUnit: TextView,
+        val txtMax: TextView,
+        val txtMaxUnit: TextView
+    )
+
+    private class CompassWidgetRefs(
+        val dialView: CompassDialView,
+        val txtCardinal: TextView,
+        val txtHeadingDetail: TextView,
+        val txtGpsStatus: TextView,
+        val txtElevation: TextView,
+        val txtElevationUnit: TextView
+    )
     private var pendingReturnHomeRunnable: Runnable? = null
     private val drawerApps = mutableListOf<ResolveInfo>()
     private var phoneActiveTab = "dialer"
@@ -3741,6 +3971,9 @@ ${kotlinThemePresets}
         } else {
             useMph
         }
+        tripDistanceMeters = prefs.getFloat(KEY_TRIP_DISTANCE_M, 0f).toDouble()
+        tripDriveSeconds = prefs.getLong(KEY_TRIP_SECONDS, 0L)
+        tripMaxSpeedMps = prefs.getFloat(KEY_TRIP_MAX_MPS, 0f)
         setupHomePager()
         setupWeatherCard()
         setupWidgetHost()
@@ -3845,6 +4078,9 @@ ${kotlinThemePresets}
         }
         refreshBluetoothStatus(forceProxyRefresh = true)
         refreshPipHintUi()
+        bgSwitchHandler.removeCallbacks(tripTimerRunnable)
+        bgSwitchHandler.postDelayed(tripTimerRunnable, 1000L)
+        refreshDrivingWidgetsUi()
         if (appDrawerOverlay.visibility == View.VISIBLE) {
             refreshAppDrawerApps()
         }
@@ -3860,6 +4096,8 @@ ${kotlinThemePresets}
     override fun onPause() {
         super.onPause()
         bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
+        bgSwitchHandler.removeCallbacks(tripTimerRunnable)
+        persistTripStats()
         mediaVisualizer.onHostPause()
         btMusicVisualizer.onHostPause()
         mapView.onPause()
@@ -3868,6 +4106,8 @@ ${kotlinThemePresets}
     override fun onDestroy() {
         cancelPendingReturnHome()
         bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
+        bgSwitchHandler.removeCallbacks(tripTimerRunnable)
+        persistTripStats()
         try {
             mapNetworkCallback?.let { cb ->
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -4581,6 +4821,7 @@ ${kotlinThemePresets}
                 renderWeatherUi()
             }
             lastLocation?.let { onLocationChanged(it) }
+            refreshDrivingWidgetsUi()
             syncSettingsOverlayUi()
         }
 
@@ -4593,6 +4834,7 @@ ${kotlinThemePresets}
                 renderWeatherUi()
             }
             lastLocation?.let { onLocationChanged(it) }
+            refreshDrivingWidgetsUi()
             syncSettingsOverlayUi()
         }
 
@@ -5085,6 +5327,8 @@ ${kotlinThemePresets}
         }
         mediaVisualizer.setAccentColor(Color.parseColor(preset.accent))
         btMusicVisualizer.setAccentColor(Color.parseColor(preset.accent))
+        val accentInt = Color.parseColor(preset.accent)
+        compassWidgetBindings.values.forEach { it.dialView.setAccentColor(accentInt) }
 
         val overlayBg = withHexAlpha("F4", preset.background)
         launcherSettingsOverlay.setBackgroundColor(overlayBg)
@@ -6076,6 +6320,12 @@ ${kotlinThemePresets}
         else -> KEY_BOUND_WIDGET_ID
     }
 
+    private fun builtinPrefKeyForWidgetSlot(slotKey: String): String = when (slotKey) {
+        SLOT_P2_TOP -> KEY_BUILTIN_WIDGET_P2_TOP
+        SLOT_P2_BOTTOM -> KEY_BUILTIN_WIDGET_P2_BOTTOM
+        else -> ""
+    }
+
     private fun containerForWidgetSlot(slotKey: String): FrameLayout = when (slotKey) {
         SLOT_P2_TOP -> widgetP2TopContainer
         SLOT_P2_BOTTOM -> widgetP2BottomContainer
@@ -6093,6 +6343,381 @@ ${kotlinThemePresets}
                 btnWidgetP2BottomManage.visibility = if (hasWidget) View.VISIBLE else View.GONE
             }
         }
+    }
+
+    private fun persistTripStats() {
+        lastTripSaveMs = System.currentTimeMillis()
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_TRIP_DISTANCE_M, tripDistanceMeters.toFloat())
+            .putLong(KEY_TRIP_SECONDS, tripDriveSeconds)
+            .putFloat(KEY_TRIP_MAX_MPS, tripMaxSpeedMps)
+            .apply()
+    }
+
+    private fun resetTripComputer() {
+        tripDistanceMeters = 0.0
+        tripDriveSeconds = 0L
+        tripMaxSpeedMps = 0f
+        lastTripLocation = lastLocation
+        lastTripMovingAtMs = 0L
+        persistTripStats()
+        refreshDrivingWidgetsUi()
+        Toast.makeText(this, "Trip computer reset", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun formatTripDuration(totalSec: Long): String {
+        val safe = totalSec.coerceAtLeast(0L)
+        val hours = safe / 3600L
+        val mins = (safe % 3600L) / 60L
+        val secs = safe % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d", hours, mins)
+        } else {
+            String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
+
+    private fun cardinalForBearing(deg: Float): Pair<String, String> {
+        val norm = ((deg % 360f) + 360f) % 360f
+        val idx = ((norm + 22.5f) / 45f).toInt() % 8
+        return when (idx) {
+            0 -> "N" to "North"
+            1 -> "NE" to "Northeast"
+            2 -> "E" to "East"
+            3 -> "SE" to "Southeast"
+            4 -> "S" to "South"
+            5 -> "SW" to "Southwest"
+            6 -> "W" to "West"
+            else -> "NW" to "Northwest"
+        }
+    }
+
+    private fun refreshDrivingWidgetsUi() {
+        val distVal = if (useMph) tripDistanceMeters / 1609.344 else tripDistanceMeters / 1000.0
+        val distText = if (distVal >= 100.0) {
+            String.format(Locale.US, "%.0f", distVal)
+        } else {
+            String.format(Locale.US, "%.1f", distVal)
+        }
+        val distUnit = if (useMph) "mi" else "km"
+        val spdUnit = if (useMph) "mph" else "km/h"
+        val avgMps = if (tripDriveSeconds > 0L && tripDistanceMeters > 0.0) {
+            tripDistanceMeters / tripDriveSeconds.toDouble()
+        } else {
+            0.0
+        }
+        val avgSpd = (if (useMph) avgMps * 2.23694 else avgMps * 3.6).roundToInt()
+        val maxSpd = (if (useMph) tripMaxSpeedMps * 2.23694f else tripMaxSpeedMps * 3.6f).roundToInt()
+        val timeText = formatTripDuration(tripDriveSeconds)
+
+        for (refs in tripWidgetBindings.values) {
+            refs.txtDistance.text = distText
+            refs.txtDistanceUnit.text = distUnit
+            refs.txtTime.text = timeText
+            refs.txtAvg.text = avgSpd.toString()
+            refs.txtAvgUnit.text = spdUnit
+            refs.txtMax.text = maxSpd.toString()
+            refs.txtMaxUnit.text = spdUnit
+        }
+
+        val (shortDir, fullDir) = cardinalForBearing(lastCompassBearing)
+        val degInt = (((lastCompassBearing % 360f) + 360f) % 360f).roundToInt() % 360
+        val degStr = String.format(Locale.US, "%03d°", degInt)
+        val elevValue = if (!lastAltitudeMeters.isNaN()) {
+            val v = if (useMph) lastAltitudeMeters * 3.28084 else lastAltitudeMeters
+            v.roundToInt().toString()
+        } else {
+            "--"
+        }
+        val elevUnit = if (useMph) "ft" else "m"
+        val statusText = when {
+            hasCompassBearing && !lastGpsAccuracyM.isNaN() ->
+                "GPS Lock · ±\${lastGpsAccuracyM.roundToInt()}m"
+            hasCompassBearing -> "GPS Heading Active"
+            lastLocation != null -> "Drive to lock heading"
+            else -> "Waiting for GPS"
+        }
+
+        for (refs in compassWidgetBindings.values) {
+            refs.dialView.setBearing(lastCompassBearing, hasCompassBearing)
+            refs.txtCardinal.text = if (hasCompassBearing) shortDir else "--"
+            refs.txtHeadingDetail.text = if (hasCompassBearing) "\$fullDir  ·  \$degStr" else "Heading  ·  ---°"
+            refs.txtGpsStatus.text = statusText
+            refs.txtElevation.text = elevValue
+            refs.txtElevationUnit.text = elevUnit
+        }
+    }
+
+    private fun createTripComputerWidgetView(slotKey: String): View {
+        val density = resources.displayMetrics.density
+        val dp = { v: Int -> (v * density).roundToInt() }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(12))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+                marginEnd = dp(36)
+            }
+        }
+
+        val titleView = TextView(this).apply {
+            text = "GPS TRIP COMPUTER"
+            setTextColor(Color.argb(200, 255, 255, 255))
+            textSize = 13f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val btnReset = TextView(this).apply {
+            text = "Reset"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setBackgroundResource(R.drawable.bg_pill_inactive)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { resetTripComputer() }
+        }
+        headerRow.addView(titleView)
+        headerRow.addView(btnReset)
+        root.addView(headerRow)
+
+        val metricsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        fun makeMetricCol(label: String, initialValue: String, initialUnit: String): Triple<LinearLayout, TextView, TextView> {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val lbl = TextView(this).apply {
+                text = label
+                setTextColor(Color.argb(170, 255, 255, 255))
+                textSize = 11f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                gravity = Gravity.CENTER
+            }
+            val valTv = TextView(this).apply {
+                text = initialValue
+                setTextColor(Color.WHITE)
+                textSize = 32f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val unitTv = TextView(this).apply {
+                text = initialUnit
+                setTextColor(Color.argb(195, 255, 255, 255))
+                textSize = 13f
+                gravity = Gravity.CENTER
+            }
+            col.addView(lbl)
+            col.addView(valTv)
+            col.addView(unitTv)
+            return Triple(col, valTv, unitTv)
+        }
+
+        fun makeDivider(): View = View(this).apply {
+            setBackgroundColor(Color.argb(46, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(dp(1), dp(58)).apply {
+                marginStart = dp(4)
+                marginEnd = dp(4)
+            }
+        }
+
+        val (colDist, txtDist, txtDistUnit) = makeMetricCol("DISTANCE", "0.0", if (useMph) "mi" else "km")
+        val (colTime, txtTime, txtTimeUnit) = makeMetricCol("DRIVE TIME", "00:00", "mm:ss")
+        val (colAvg, txtAvg, txtAvgUnit) = makeMetricCol("AVG SPEED", "0", if (useMph) "mph" else "km/h")
+        val (colMax, txtMax, txtMaxUnit) = makeMetricCol("MAX SPEED", "0", if (useMph) "mph" else "km/h")
+        txtTimeUnit.text = "active"
+
+        metricsRow.addView(colDist)
+        metricsRow.addView(makeDivider())
+        metricsRow.addView(colTime)
+        metricsRow.addView(makeDivider())
+        metricsRow.addView(colAvg)
+        metricsRow.addView(makeDivider())
+        metricsRow.addView(colMax)
+        root.addView(metricsRow)
+
+        tripWidgetBindings[slotKey] = TripWidgetRefs(
+            txtDistance = txtDist,
+            txtDistanceUnit = txtDistUnit,
+            txtTime = txtTime,
+            txtAvg = txtAvg,
+            txtAvgUnit = txtAvgUnit,
+            txtMax = txtMax,
+            txtMaxUnit = txtMaxUnit
+        )
+        return root
+    }
+
+    private fun createCompassWidgetView(slotKey: String): View {
+        val density = resources.displayMetrics.density
+        val dp = { v: Int -> (v * density).roundToInt() }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(10), dp(42), dp(10))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val activePreset = themePresets.firstOrNull { it.id == currentThemeId } ?: themePresets.first()
+        val dial = CompassDialView(this).apply {
+            setAccentColor(Color.parseColor(activePreset.accent))
+            layoutParams = LinearLayout.LayoutParams(dp(134), dp(134)).apply {
+                marginEnd = dp(20)
+            }
+        }
+        root.addView(dial)
+
+        val midCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
+        }
+        val lblCompass = TextView(this).apply {
+            text = "GPS COMPASS"
+            setTextColor(Color.argb(180, 255, 255, 255))
+            textSize = 12f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val txtCardinal = TextView(this).apply {
+            text = "--"
+            setTextColor(Color.WHITE)
+            textSize = 44f
+            typeface = Typeface.DEFAULT_BOLD
+            includeFontPadding = false
+        }
+        val txtDetail = TextView(this).apply {
+            text = "Heading  ·  ---°"
+            setTextColor(Color.argb(230, 255, 255, 255))
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val txtStatus = TextView(this).apply {
+            text = "Waiting for GPS"
+            setTextColor(Color.argb(175, 255, 255, 255))
+            textSize = 13f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        midCol.addView(lblCompass)
+        midCol.addView(txtCardinal)
+        midCol.addView(txtDetail)
+        midCol.addView(txtStatus)
+        root.addView(midCol)
+
+        val divider = View(this).apply {
+            setBackgroundColor(Color.argb(46, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(dp(1), dp(82)).apply {
+                marginStart = dp(12)
+                marginEnd = dp(18)
+            }
+        }
+        root.addView(divider)
+
+        val elevCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.75f)
+        }
+        val lblElev = TextView(this).apply {
+            text = "ELEVATION"
+            setTextColor(Color.argb(180, 255, 255, 255))
+            textSize = 11f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        val txtElev = TextView(this).apply {
+            text = "--"
+            setTextColor(Color.WHITE)
+            textSize = 34f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        val txtElevUnit = TextView(this).apply {
+            text = if (useMph) "ft" else "m"
+            setTextColor(Color.argb(200, 255, 255, 255))
+            textSize = 14f
+            gravity = Gravity.CENTER
+        }
+        elevCol.addView(lblElev)
+        elevCol.addView(txtElev)
+        elevCol.addView(txtElevUnit)
+        root.addView(elevCol)
+
+        compassWidgetBindings[slotKey] = CompassWidgetRefs(
+            dialView = dial,
+            txtCardinal = txtCardinal,
+            txtHeadingDetail = txtDetail,
+            txtGpsStatus = txtStatus,
+            txtElevation = txtElev,
+            txtElevationUnit = txtElevUnit
+        )
+        return root
+    }
+
+    private fun mountBuiltinWidgetForSlot(slotKey: String, builtinType: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefKey = prefKeyForWidgetSlot(slotKey)
+        val oldId = prefs.getInt(prefKey, -1)
+        if (oldId != -1) {
+            try { appWidgetHost.deleteAppWidgetId(oldId) } catch (_: Throwable) {}
+        }
+        tripWidgetBindings.remove(slotKey)
+        compassWidgetBindings.remove(slotKey)
+
+        val builtinKey = builtinPrefKeyForWidgetSlot(slotKey)
+        val editor = prefs.edit().remove(prefKey)
+        if (builtinKey.isNotEmpty()) {
+            editor.putString(builtinKey, builtinType)
+        }
+        editor.apply()
+
+        val targetContainer = containerForWidgetSlot(slotKey)
+        targetContainer.removeAllViews()
+        val view = when (builtinType) {
+            BUILTIN_WIDGET_TRIP -> createTripComputerWidgetView(slotKey)
+            BUILTIN_WIDGET_COMPASS -> createCompassWidgetView(slotKey)
+            else -> return
+        }
+        targetContainer.addView(view)
+        updatePage2WidgetSlotUi(slotKey, hasWidget = true)
+        refreshDrivingWidgetsUi()
     }
 
     private fun launchWidgetPickerForSlot(slotKey: String) {
@@ -6116,7 +6741,14 @@ ${kotlinThemePresets}
         if (oldId != -1) {
             try { appWidgetHost.deleteAppWidgetId(oldId) } catch (_: Throwable) {}
         }
-        prefs.edit().remove(prefKey).apply()
+        tripWidgetBindings.remove(slotKey)
+        compassWidgetBindings.remove(slotKey)
+        val builtinKey = builtinPrefKeyForWidgetSlot(slotKey)
+        val editor = prefs.edit().remove(prefKey)
+        if (builtinKey.isNotEmpty()) {
+            editor.remove(builtinKey)
+        }
+        editor.apply()
         containerForWidgetSlot(slotKey).removeAllViews()
         updatePage2WidgetSlotUi(slotKey, hasWidget = false)
     }
@@ -6124,17 +6756,46 @@ ${kotlinThemePresets}
     private fun showManageWidgetDialog(slotKey: String, slotTitle: String) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existingId = prefs.getInt(prefKeyForWidgetSlot(slotKey), -1)
-        if (existingId == -1 || appWidgetManager.getAppWidgetInfo(existingId) == null) {
-            launchWidgetPickerForSlot(slotKey)
+        val hasAppWidget = existingId != -1 && appWidgetManager.getAppWidgetInfo(existingId) != null
+
+        if (slotKey == SLOT_MIDDLE) {
+            if (!hasAppWidget) {
+                launchWidgetPickerForSlot(slotKey)
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle(slotTitle)
+                .setItems(arrayOf("Replace Android Widget", "Remove Widget")) { _, which ->
+                    if (which == 0) {
+                        launchWidgetPickerForSlot(slotKey)
+                    } else {
+                        clearWidgetSlot(slotKey)
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
             return
         }
+
+        val builtinKey = builtinPrefKeyForWidgetSlot(slotKey)
+        val hasBuiltin = builtinKey.isNotEmpty() && !prefs.getString(builtinKey, "").isNullOrBlank()
+        val items = mutableListOf(
+            "GPS Trip Computer (Built-In)",
+            "GPS Compass & Elevation (Built-In)",
+            "Android App Widget..."
+        )
+        if (hasAppWidget || hasBuiltin) {
+            items.add("Remove Widget")
+        }
+
         AlertDialog.Builder(this)
             .setTitle(slotTitle)
-            .setItems(arrayOf("Replace Android Widget", "Remove Widget")) { _, which ->
-                if (which == 0) {
-                    launchWidgetPickerForSlot(slotKey)
-                } else {
-                    clearWidgetSlot(slotKey)
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> mountBuiltinWidgetForSlot(slotKey, BUILTIN_WIDGET_TRIP)
+                    1 -> mountBuiltinWidgetForSlot(slotKey, BUILTIN_WIDGET_COMPASS)
+                    2 -> launchWidgetPickerForSlot(slotKey)
+                    3 -> clearWidgetSlot(slotKey)
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -6144,6 +6805,12 @@ ${kotlinThemePresets}
     private fun setupWidgetHost() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         for (slotKey in listOf(SLOT_MIDDLE, SLOT_P2_TOP, SLOT_P2_BOTTOM)) {
+            val builtinKey = builtinPrefKeyForWidgetSlot(slotKey)
+            val savedBuiltin = if (builtinKey.isNotEmpty()) prefs.getString(builtinKey, "") ?: "" else ""
+            if (savedBuiltin == BUILTIN_WIDGET_TRIP || savedBuiltin == BUILTIN_WIDGET_COMPASS) {
+                mountBuiltinWidgetForSlot(slotKey, savedBuiltin)
+                continue
+            }
             val savedId = prefs.getInt(prefKeyForWidgetSlot(slotKey), -1)
             if (savedId != -1 && appWidgetManager.getAppWidgetInfo(savedId) != null) {
                 mountWidgetForSlot(slotKey, savedId)
@@ -6161,8 +6828,8 @@ ${kotlinThemePresets}
             openPhoneOverlay()
         }
 
-        // Page 2 Top & Bottom third-party Android widget slots
-        widgetP2TopEmpty.setOnClickListener { launchWidgetPickerForSlot(SLOT_P2_TOP) }
+        // Page 2 Top & Bottom widget slots (Built-In GPS Trip Computer, Compass, or Android App Widgets)
+        widgetP2TopEmpty.setOnClickListener { showManageWidgetDialog(SLOT_P2_TOP, "Top Widget Slot") }
         widgetP2TopCard.setOnLongClickListener {
             showManageWidgetDialog(SLOT_P2_TOP, "Top Widget Slot")
             true
@@ -6171,7 +6838,7 @@ ${kotlinThemePresets}
             showManageWidgetDialog(SLOT_P2_TOP, "Top Widget Slot")
         }
 
-        widgetP2BottomEmpty.setOnClickListener { launchWidgetPickerForSlot(SLOT_P2_BOTTOM) }
+        widgetP2BottomEmpty.setOnClickListener { showManageWidgetDialog(SLOT_P2_BOTTOM, "Bottom Widget Slot") }
         widgetP2BottomCard.setOnLongClickListener {
             showManageWidgetDialog(SLOT_P2_BOTTOM, "Bottom Widget Slot")
             true
@@ -6215,6 +6882,8 @@ ${kotlinThemePresets}
         if (prevId != -1 && prevId != appWidgetId) {
             try { appWidgetHost.deleteAppWidgetId(prevId) } catch (_: Throwable) {}
         }
+        tripWidgetBindings.remove(slotKey)
+        compassWidgetBindings.remove(slotKey)
 
         val hostView = appWidgetHost.createView(applicationContext, appWidgetId, info)
         hostView.setAppWidget(appWidgetId, info)
@@ -6238,7 +6907,12 @@ ${kotlinThemePresets}
             }
         }
         updatePage2WidgetSlotUi(slotKey, hasWidget = true)
-        prefs.edit().putInt(prefKey, appWidgetId).apply()
+        val builtinKey = builtinPrefKeyForWidgetSlot(slotKey)
+        val editor = prefs.edit().putInt(prefKey, appWidgetId)
+        if (builtinKey.isNotEmpty()) {
+            editor.remove(builtinKey)
+        }
+        editor.apply()
     }
 
     @Deprecated("Handled for Android 10 compatibility")
@@ -7430,11 +8104,49 @@ ${kotlinThemePresets}
     }
 
     override fun onLocationChanged(location: Location) {
+        val prevTripLoc = lastTripLocation
         lastLocation = location
         val rawSpeed = if (useMph) location.speed * 2.23694f else location.speed * 3.6f
         val spdInt = rawSpeed.toInt()
         txtSpeed.text = spdInt.toString()
         val nowMs = System.currentTimeMillis()
+
+        // Update GPS Trip Computer & Compass telemetry
+        val goodAccuracy = !location.hasAccuracy() || location.accuracy <= 60f
+        var movedMeters = 0f
+        if (goodAccuracy && prevTripLoc != null) {
+            val deltaM = prevTripLoc.distanceTo(location)
+            if (deltaM in 3f..500f && (location.speed >= 0.6f || deltaM >= 10f)) {
+                tripDistanceMeters += deltaM.toDouble()
+                movedMeters = deltaM
+                lastTripLocation = location
+            } else if (deltaM > 500f) {
+                lastTripLocation = location
+            }
+        } else if (goodAccuracy && prevTripLoc == null) {
+            lastTripLocation = location
+        }
+        if (location.hasSpeed() && location.speed >= 0.6f || movedMeters >= 8f) {
+            lastTripMovingAtMs = nowMs
+        }
+        if (location.hasSpeed() && location.speed in 0.5f..95f && location.speed > tripMaxSpeedMps) {
+            tripMaxSpeedMps = location.speed
+        }
+        if (location.hasBearing() && (location.speed >= 0.8f || !hasCompassBearing)) {
+            lastCompassBearing = ((location.bearing % 360f) + 360f) % 360f
+            hasCompassBearing = true
+        } else if (prevTripLoc != null && movedMeters >= 5f) {
+            lastCompassBearing = ((prevTripLoc.bearingTo(location) % 360f) + 360f) % 360f
+            hasCompassBearing = true
+        }
+        if (location.hasAltitude()) {
+            lastAltitudeMeters = location.altitude
+        }
+        if (location.hasAccuracy()) {
+            lastGpsAccuracyM = location.accuracy
+        }
+        refreshDrivingWidgetsUi()
+
         if (nowMs - lastSavedCoordsMs > 30_000L) {
             lastSavedCoordsMs = nowMs
             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -8377,7 +9089,7 @@ ${kotlinThemePresets}
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="Add Android Widget"
+                            android:text="Add Widget"
                             android:textColor="@color/launcher_text_primary"
                             android:textSize="20sp"
                             android:textStyle="bold" />
@@ -8386,7 +9098,7 @@ ${kotlinThemePresets}
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="Tap to place Spotify, NavRadio+, Calendar, or any installed widget"
+                            android:text="Tap to add GPS Trip Computer, Compass, or any Android app widget"
                             android:textColor="#B3FFFFFF"
                             android:textSize="14sp" />
                     </LinearLayout>
@@ -8448,7 +9160,7 @@ ${kotlinThemePresets}
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="Tap to place another Android app widget · Long-press anytime to edit"
+                            android:text="Tap to add GPS Trip Computer, Compass, or any Android app widget"
                             android:textColor="#B3FFFFFF"
                             android:textSize="14sp" />
                     </LinearLayout>
@@ -10722,6 +11434,10 @@ Custom automotive Android Home Launcher built for **1280×720 landscape car head
     {
       path: `app/src/main/java/${pkgPath}/WeatherService.kt`,
       content: weatherServiceKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/CompassDialView.kt`,
+      content: compassDialViewKt,
     },
     {
       path: 'app/src/main/res/xml/update_file_paths.xml',

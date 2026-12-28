@@ -41,6 +41,8 @@ import {
   RefreshCw,
   Calendar,
   Gauge,
+  Compass,
+  RotateCcw,
   MoreVertical,
 } from 'lucide-react';
 import {
@@ -535,9 +537,14 @@ export default function LauncherStudio({
   const [simWeatherUpdatedLabel, setSimWeatherUpdatedLabel] = useState<string>('Updated just now');
   const [simWeatherRefreshing, setSimWeatherRefreshing] = useState<boolean>(false);
   const [simWeatherIdx, setSimWeatherIdx] = useState<number>(0);
-  const [simWidgetTop, setSimWidgetTop] = useState<'empty' | 'navradio' | 'spotify' | 'calendar' | 'obd'>('empty');
-  const [simWidgetBottom, setSimWidgetBottom] = useState<'empty' | 'navradio' | 'spotify' | 'calendar' | 'obd'>('empty');
+  const [simWidgetTop, setSimWidgetTop] = useState<'empty' | 'trip' | 'compass' | 'navradio' | 'spotify' | 'calendar' | 'obd'>('empty');
+  const [simWidgetBottom, setSimWidgetBottom] = useState<'empty' | 'trip' | 'compass' | 'navradio' | 'spotify' | 'calendar' | 'obd'>('empty');
   const [simWidgetPickerSlot, setSimWidgetPickerSlot] = useState<'top' | 'bottom' | null>(null);
+  const [simTripDistanceKm, setSimTripDistanceKm] = useState<number>(18.4);
+  const [simTripSeconds, setSimTripSeconds] = useState<number>(1465);
+  const [simTripMaxKmh, setSimTripMaxKmh] = useState<number>(88);
+  const [simHeadingDeg, setSimHeadingDeg] = useState<number>(42);
+  const [simElevationM, setSimElevationM] = useState<number>(182);
   const [showColorsXmlInput, setShowColorsXmlInput] = useState<boolean>(false);
   const [colorsXmlPaste, setColorsXmlPaste] = useState<string>('');
   const [colorMatchStatus, setColorMatchStatus] = useState<string | null>(null);
@@ -919,6 +926,19 @@ export default function LauncherStudio({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [simActiveCall !== null]);
+
+  useEffect(() => {
+    if (simSpeed <= 0) return;
+    const speedKmh =
+      launcherCfg.speedUnit === 'MPH' ? simSpeed * 1.60934 : simSpeed;
+    const timer = window.setInterval(() => {
+      setSimTripDistanceKm((d) => d + speedKmh / 3600);
+      setSimTripSeconds((s) => s + 1);
+      setSimTripMaxKmh((m) => Math.max(m, speedKmh));
+      setSimHeadingDeg((h) => (h + 2) % 360);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [simSpeed, launcherCfg.speedUnit]);
 
   const formatSimPhone = (raw: string): string => {
     const digits = raw.replace(/\D/g, '');
@@ -1686,9 +1706,42 @@ export default function LauncherStudio({
                 <CloudSun className={`${cls} text-slate-100`} />
               );
 
+            const isMph = launcherCfg.speedUnit === 'MPH';
+            const tripDistVal = isMph ? simTripDistanceKm * 0.621371 : simTripDistanceKm;
+            const tripDistText = tripDistVal >= 100 ? tripDistVal.toFixed(0) : tripDistVal.toFixed(1);
+            const tripAvgKmh =
+              simTripSeconds > 0 && simTripDistanceKm > 0
+                ? (simTripDistanceKm / simTripSeconds) * 3600
+                : 0;
+            const tripAvgVal = Math.round(isMph ? tripAvgKmh * 0.621371 : tripAvgKmh);
+            const tripMaxVal = Math.round(isMph ? simTripMaxKmh * 0.621371 : simTripMaxKmh);
+            const fmtTripDuration = (sec: number) => {
+              const safe = Math.max(0, Math.floor(sec));
+              const hrs = Math.floor(safe / 3600);
+              const mins = Math.floor((safe % 3600) / 60);
+              const rem = safe % 60;
+              return hrs > 0
+                ? `${hrs}:${String(mins).padStart(2, '0')}`
+                : `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+            };
+            const cardinalPairs: [string, string][] = [
+              ['N', 'North'],
+              ['NE', 'Northeast'],
+              ['E', 'East'],
+              ['SE', 'Southeast'],
+              ['S', 'South'],
+              ['SW', 'Southwest'],
+              ['W', 'West'],
+              ['NW', 'Northwest'],
+            ];
+            const normHeading = ((simHeadingDeg % 360) + 360) % 360;
+            const [cardShort, cardFull] =
+              cardinalPairs[Math.floor(((normHeading + 22.5) % 360) / 45)];
+            const elevDisplay = Math.round(isMph ? simElevationM * 3.28084 : simElevationM);
+
             const renderWidgetCard = (
               slotName: 'top' | 'bottom',
-              kind: 'empty' | 'navradio' | 'spotify' | 'calendar' | 'obd'
+              kind: 'empty' | 'trip' | 'compass' | 'navradio' | 'spotify' | 'calendar' | 'obd'
             ) => (
               <div
                 style={{
@@ -1705,10 +1758,10 @@ export default function LauncherStudio({
                   >
                     <Plus className="w-6 h-6 sm:w-7 sm:h-7 text-white/85" />
                     <span className="text-sm sm:text-base font-bold text-white">
-                      {slotName === 'top' ? 'Add Android Widget' : 'Add Second Widget'}
+                      {slotName === 'top' ? 'Add Widget' : 'Add Second Widget'}
                     </span>
                     <span className="text-[11px] sm:text-xs text-white/70">
-                      Tap to place Spotify, NavRadio+, Calendar, or any installed widget
+                      Tap to add GPS Trip Computer, Compass, or any Android app widget
                     </span>
                   </button>
                 ) : (
@@ -1721,6 +1774,127 @@ export default function LauncherStudio({
                     >
                       <MoreVertical className="w-4 h-4" />
                     </button>
+                    {kind === 'trip' && (
+                      <div className="w-full h-full px-4 py-2.5 flex flex-col justify-between">
+                        <div className="flex items-center justify-between pr-8">
+                          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-white/75">
+                            GPS Trip Computer
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSimTripDistanceKm(0);
+                              setSimTripSeconds(0);
+                              setSimTripMaxKmh(0);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white/12 hover:bg-white/22 border border-white/20 text-[11px] font-semibold text-white cursor-pointer transition-colors"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
+                        </div>
+                        <div className="flex-1 grid grid-cols-4 items-center divide-x divide-white/15">
+                          <div className="text-center px-1">
+                            <div className="text-[10px] font-mono font-semibold text-white/65">DISTANCE</div>
+                            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white leading-tight">
+                              {tripDistText}
+                            </div>
+                            <div className="text-[11px] text-white/75">{isMph ? 'mi' : 'km'}</div>
+                          </div>
+                          <div className="text-center px-1">
+                            <div className="text-[10px] font-mono font-semibold text-white/65">DRIVE TIME</div>
+                            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white leading-tight">
+                              {fmtTripDuration(simTripSeconds)}
+                            </div>
+                            <div className="text-[11px] text-white/75">active</div>
+                          </div>
+                          <div className="text-center px-1">
+                            <div className="text-[10px] font-mono font-semibold text-white/65">AVG SPEED</div>
+                            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white leading-tight">
+                              {tripAvgVal}
+                            </div>
+                            <div className="text-[11px] text-white/75">{isMph ? 'mph' : 'km/h'}</div>
+                          </div>
+                          <div className="text-center px-1">
+                            <div className="text-[10px] font-mono font-semibold text-white/65">MAX SPEED</div>
+                            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white leading-tight">
+                              {tripMaxVal}
+                            </div>
+                            <div className="text-[11px] text-white/75">{isMph ? 'mph' : 'km/h'}</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {kind === 'compass' && (
+                      <div className="w-full h-full px-4 py-2.5 pr-10 flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          title="Click to rotate simulated heading"
+                          onClick={() => setSimHeadingDeg((h) => (h + 45) % 360)}
+                          className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 cursor-pointer"
+                        >
+                          <svg viewBox="0 0 100 100" className="w-full h-full">
+                            <circle cx="50" cy="50" r="46" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" />
+                            {Array.from({ length: 36 }).map((_, i) => {
+                              const major = i % 9 === 0;
+                              return (
+                                <line
+                                  key={i}
+                                  x1="50"
+                                  y1="6"
+                                  x2="50"
+                                  y2={major ? '13' : '9.5'}
+                                  stroke={major ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)'}
+                                  strokeWidth={major ? '1.8' : '1'}
+                                  strokeLinecap="round"
+                                  transform={`rotate(${i * 10} 50 50)`}
+                                />
+                              );
+                            })}
+                            <text x="50" y="23" textAnchor="middle" fill="#F87171" fontSize="11" fontWeight="700">N</text>
+                            <text x="80" y="54" textAnchor="middle" fill="rgba(255,255,255,0.85)" fontSize="10" fontWeight="700">E</text>
+                            <text x="50" y="84" textAnchor="middle" fill="rgba(255,255,255,0.85)" fontSize="10" fontWeight="700">S</text>
+                            <text x="20" y="54" textAnchor="middle" fill="rgba(255,255,255,0.85)" fontSize="10" fontWeight="700">W</text>
+                            <g
+                              style={{
+                                transform: `rotate(${normHeading}deg)`,
+                                transformOrigin: '50px 50px',
+                                transition: 'transform 300ms ease-out',
+                              }}
+                            >
+                              <polygon points="50,23 44.5,50 55.5,50" fill="#F87171" />
+                              <polygon points="50,72 44.5,50 55.5,50" fill="rgba(255,255,255,0.82)" />
+                            </g>
+                            <circle cx="50" cy="50" r="4.5" fill="#FFFFFF" stroke={palette.accent} strokeWidth="2" />
+                          </svg>
+                        </button>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-white/65">
+                            GPS Compass
+                          </div>
+                          <div className="text-3xl sm:text-4xl font-bold text-white leading-none mt-0.5">
+                            {cardShort}
+                          </div>
+                          <div className="text-xs sm:text-sm font-semibold text-white/90 tabular-nums mt-1 truncate">
+                            {cardFull} · {String(Math.round(normHeading)).padStart(3, '0')}°
+                          </div>
+                          <div className="text-[11px] text-white/65 truncate">
+                            GPS Lock · ±4m
+                          </div>
+                        </div>
+
+                        <div className="border-l border-white/15 pl-4 text-center shrink-0">
+                          <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-white/65">
+                            Elevation
+                          </div>
+                          <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-white leading-tight mt-0.5">
+                            {elevDisplay}
+                          </div>
+                          <div className="text-xs text-white/75">{isMph ? 'ft' : 'm'}</div>
+                        </div>
+                      </div>
+                    )}
                     {kind === 'navradio' && (
                       <div className="px-4 py-3 flex items-center justify-between gap-4">
                         <div className="flex items-center gap-3 min-w-0">
@@ -1963,7 +2137,7 @@ export default function LauncherStudio({
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold font-display">
-                    {simWidgetPickerSlot === 'top' ? 'Top Android Widget Slot' : 'Bottom Android Widget Slot'}
+                    {simWidgetPickerSlot === 'top' ? 'Top Widget Slot' : 'Bottom Widget Slot'}
                   </span>
                   <button
                     type="button"
@@ -1973,31 +2147,64 @@ export default function LauncherStudio({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <p className="text-xs text-white/70">
-                  On your Android head unit this opens the system App Widget Picker. Preview sample widgets below:
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: 'navradio', label: 'NavRadio+ Mini' },
-                      { id: 'spotify', label: 'Spotify Player' },
-                      { id: 'calendar', label: 'Calendar Agenda' },
-                      { id: 'obd', label: 'OBD-II Gauges' },
-                    ] as const
-                  ).map((item) => (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-white/60">
+                    Built-In Driving Widgets
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
-                      key={item.id}
                       type="button"
                       onClick={() => {
-                        if (simWidgetPickerSlot === 'top') setSimWidgetTop(item.id);
-                        else setSimWidgetBottom(item.id);
+                        if (simWidgetPickerSlot === 'top') setSimWidgetTop('trip');
+                        else setSimWidgetBottom('trip');
                         setSimWidgetPickerSlot(null);
                       }}
-                      className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-left cursor-pointer transition-colors"
+                      className="px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-left cursor-pointer transition-colors flex items-center gap-2"
                     >
-                      {item.label}
+                      <Gauge className="w-4 h-4 shrink-0 text-sky-300" />
+                      <span>GPS Trip Computer</span>
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (simWidgetPickerSlot === 'top') setSimWidgetTop('compass');
+                        else setSimWidgetBottom('compass');
+                        setSimWidgetPickerSlot(null);
+                      }}
+                      className="px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-left cursor-pointer transition-colors flex items-center gap-2"
+                    >
+                      <Compass className="w-4 h-4 shrink-0 text-rose-300" />
+                      <span>GPS Compass</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-white/60">
+                    Android App Widgets (Preview)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { id: 'navradio', label: 'NavRadio+ Mini' },
+                        { id: 'spotify', label: 'Spotify Player' },
+                        { id: 'calendar', label: 'Calendar Agenda' },
+                        { id: 'obd', label: 'OBD-II Gauges' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          if (simWidgetPickerSlot === 'top') setSimWidgetTop(item.id);
+                          else setSimWidgetBottom(item.id);
+                          setSimWidgetPickerSlot(null);
+                        }}
+                        className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-left cursor-pointer transition-colors"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <button
                   type="button"
