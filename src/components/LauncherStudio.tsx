@@ -292,22 +292,37 @@ interface LauncherStudioProps {
 
 const DEMO_TRACKS = [
   {
+    title: 'A Song for D. Incorporated',
+    album: 'Acceleration',
+    artist: 'Age of Silence',
+    durationSec: 298,
+    coverFrom: '#0F2A5F',
+    coverTo: '#1E40AF',
+    monogram: 'AOS',
+  },
+  {
     title: 'Hyperventilating',
+    album: 'Ghost Mile',
     artist: 'Voyager',
+    durationSec: 274,
     coverFrom: '#1D4ED8',
     coverTo: '#9333EA',
     monogram: 'VOY',
   },
   {
     title: 'Midnight City',
+    album: "Hurry Up, We're Dreaming",
     artist: 'M83',
+    durationSec: 243,
     coverFrom: '#312E81',
     coverTo: '#DB2777',
     monogram: 'M83',
   },
   {
     title: 'Nightcall',
+    album: 'OutRun',
     artist: 'Kavinsky',
+    durationSec: 258,
     coverFrom: '#7F1D1D',
     coverTo: '#EA580C',
     monogram: 'KAV',
@@ -344,11 +359,13 @@ const MediaVisualizerBars = React.memo(function MediaVisualizerBars({
   isRadio,
   accentColor,
   burstSeed,
+  size = 'card',
 }: {
   isPlaying: boolean;
   isRadio: boolean;
   accentColor: string;
   burstSeed: number;
+  size?: 'card' | 'player';
 }) {
   const [levels, setLevels] = useState<number[]>(() =>
     Array.from({ length: VISUALIZER_BAR_COUNT }, () => 0.14)
@@ -407,10 +424,16 @@ const MediaVisualizerBars = React.memo(function MediaVisualizerBars({
     return () => window.cancelAnimationFrame(rafId);
   }, [isPlaying, isRadio]);
 
+  const isPlayer = size === 'player';
+
   return (
     <div
       aria-hidden="true"
-      className="relative z-10 h-7 sm:h-9 px-2 my-0.5 flex items-end justify-center gap-1 sm:gap-1.5 pointer-events-none"
+      className={
+        isPlayer
+          ? 'relative z-10 w-full h-full px-2 sm:px-3 py-1 flex items-end justify-center gap-1.5 sm:gap-2 pointer-events-none'
+          : 'relative z-10 h-7 sm:h-9 px-2 my-0.5 flex items-end justify-center gap-1 sm:gap-1.5 pointer-events-none'
+      }
     >
       {levels.map((lvl, idx) => (
         <div
@@ -418,9 +441,13 @@ const MediaVisualizerBars = React.memo(function MediaVisualizerBars({
           style={{
             height: `${Math.round(lvl * 100)}%`,
             background: `linear-gradient(to top, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.92) 68%, ${accentColor} 100%)`,
-            opacity: isPlaying ? 0.92 : 0.45,
+            opacity: isPlaying ? 0.94 : 0.45,
           }}
-          className="flex-1 max-w-[10px] rounded-full transition-opacity duration-300"
+          className={
+            isPlayer
+              ? 'flex-1 max-w-[16px] rounded-full transition-opacity duration-300'
+              : 'flex-1 max-w-[10px] rounded-full transition-opacity duration-300'
+          }
         />
       ))}
     </div>
@@ -457,12 +484,14 @@ export default function LauncherStudio({
   const [simTrackIdx, setSimTrackIdx] = useState<number>(0);
   const [simStationIdx, setSimStationIdx] = useState<number>(1);
   const [simDrawerOpen, setSimDrawerOpen] = useState<boolean>(false);
+  const [simBtMusicOpen, setSimBtMusicOpen] = useState<boolean>(false);
+  const [simTrackElapsedSec, setSimTrackElapsedSec] = useState<number>(153);
   const [simPinTarget, setSimPinTarget] = useState<{
     presetId: string;
     label: string;
     packageName: string;
     iconKey: DockIconKey;
-    actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone';
+    actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone' | 'bt-music';
   } | null>(null);
   const [simBtAppOpen, setSimBtAppOpen] = useState<boolean>(false);
   const [simPhoneOpen, setSimPhoneOpen] = useState<boolean>(false);
@@ -793,10 +822,28 @@ export default function LauncherStudio({
     }));
   };
 
+  const openSimBtMusicPlayer = () => {
+    setSimDrawerOpen(false);
+    setSimPinTarget(null);
+    setSimSettingsOpen(false);
+    setSimPhoneOpen(false);
+    setSimBtAppOpen(false);
+    setSimMediaSource('bluetooth');
+    setSimBtMusicOpen(true);
+  };
+
+  const formatSimTrackClock = (sec: number): string => {
+    const safe = Math.max(0, Math.floor(sec));
+    const mins = Math.floor(safe / 60);
+    const rem = safe % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  };
+
   const handleDockPreviewClick = (slotIndex: number) => {
     const slot = launcherCfg.dockSlots[slotIndex];
     if (!slot) return;
     if (slot.actionType === 'drawer') {
+      setSimBtMusicOpen(false);
       setSimDrawerOpen((o) => !o);
       setSimPinTarget(null);
       return;
@@ -807,6 +854,7 @@ export default function LauncherStudio({
     ) {
       setSimDrawerOpen(false);
       setSimPhoneOpen(false);
+      setSimBtMusicOpen(false);
       setSimSettingsOpen(true);
       return;
     }
@@ -814,10 +862,16 @@ export default function LauncherStudio({
       setSimDrawerOpen(false);
       setSimSettingsOpen(false);
       setSimBtAppOpen(false);
+      setSimBtMusicOpen(false);
       setSimPhoneOpen(true);
       return;
     }
+    if (slot.actionType === 'bt-music' || slot.packageName === '__BT_MUSIC__') {
+      openSimBtMusicPlayer();
+      return;
+    }
     if (slot.actionType === 'comaps') {
+      setSimBtMusicOpen(false);
       setLauncherCfg((prev) => ({
         ...prev,
         leftCardMode:
@@ -828,6 +882,7 @@ export default function LauncherStudio({
       return;
     }
     if (slot.iconKey === 'radio') {
+      setSimBtMusicOpen(false);
       setSimMediaSource('navradio');
       setSimPlaying(true);
       setSimStationIdx((i) => (i + 1) % DEMO_STATIONS.length);
@@ -837,9 +892,25 @@ export default function LauncherStudio({
       setSimMediaSource('bluetooth');
       setSimPlaying(true);
       setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
+      setSimTrackElapsedSec(0);
       return;
     }
   };
+
+  useEffect(() => {
+    if (!simPlaying || simMediaSource !== 'bluetooth') return;
+    const dur = DEMO_TRACKS[simTrackIdx]?.durationSec ?? 240;
+    const timer = window.setInterval(() => {
+      setSimTrackElapsedSec((prev) => {
+        if (prev + 1 >= dur) {
+          setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [simPlaying, simMediaSource, simTrackIdx]);
 
   useEffect(() => {
     if (!simActiveCall) return;
@@ -1401,8 +1472,35 @@ export default function LauncherStudio({
                     </button>
                   </div>
 
-                  {/* Center Readout: Bluetooth Track Info OR NavRadio+ Frequency, RDS & Presets */}
-                  <div className="relative z-10">
+                  {/* Center Readout: Bluetooth Track Info (tap to open full BT Music Player) OR NavRadio+ */}
+                  <div
+                    role={simMediaSource === 'bluetooth' ? 'button' : undefined}
+                    tabIndex={simMediaSource === 'bluetooth' ? 0 : undefined}
+                    title={
+                      simMediaSource === 'bluetooth'
+                        ? 'Open full-screen Bluetooth Music Player'
+                        : undefined
+                    }
+                    onClick={() => {
+                      if (simMediaSource === 'bluetooth') {
+                        openSimBtMusicPlayer();
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (
+                        simMediaSource === 'bluetooth' &&
+                        (e.key === 'Enter' || e.key === ' ')
+                      ) {
+                        e.preventDefault();
+                        openSimBtMusicPlayer();
+                      }
+                    }}
+                    className={`relative z-10 flex flex-col justify-center gap-1 ${
+                      simMediaSource === 'bluetooth'
+                        ? 'cursor-pointer rounded-xl hover:bg-white/5 transition-colors py-0.5'
+                        : ''
+                    }`}
+                  >
                   {simMediaSource === 'bluetooth' ? (
                     <div className="relative z-10 text-center px-1 my-1">
                       <div className="text-xl sm:text-3xl font-bold text-white leading-tight line-clamp-2">
@@ -1446,7 +1544,6 @@ export default function LauncherStudio({
                       </div>
                     </div>
                   )}
-                  </div>
 
                   {/* Reactive Audio Visualizer Bars */}
                   <MediaVisualizerBars
@@ -1459,6 +1556,7 @@ export default function LauncherStudio({
                       (simMediaSource === 'navradio' ? 100 : 0)
                     }
                   />
+                  </div>
 
                   {/* Bottom Media Transport Row (Controls Active Source: BT Track or NavRadio+ Station) */}
                   <div className="relative z-10 flex items-center justify-center gap-8 sm:gap-12 pb-0.5">
@@ -1481,6 +1579,7 @@ export default function LauncherStudio({
                             (i) =>
                               (i - 1 + DEMO_TRACKS.length) % DEMO_TRACKS.length
                           );
+                          setSimTrackElapsedSec(0);
                         }
                       }}
                       className="p-1.5 text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
@@ -1518,6 +1617,7 @@ export default function LauncherStudio({
                           );
                         } else {
                           setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
+                          setSimTrackElapsedSec(0);
                         }
                       }}
                       className="p-1.5 text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
@@ -2032,6 +2132,13 @@ export default function LauncherStudio({
                       actionType: 'phone' as const,
                     },
                     {
+                      presetId: 'bt-music-player',
+                      label: 'BT Music',
+                      packageName: '__BT_MUSIC__',
+                      iconKey: 'music' as DockIconKey,
+                      actionType: 'bt-music' as const,
+                    },
+                    {
                       presetId: 'comaps',
                       label: 'CoMaps',
                       packageName: 'app.comaps.google',
@@ -2047,7 +2154,7 @@ export default function LauncherStudio({
                     },
                     {
                       presetId: 'bt-music',
-                      label: 'BT Music',
+                      label: 'Bluetooth',
                       packageName: 'com.hcn.bluetooth',
                       iconKey: 'bluetooth' as DockIconKey,
                       actionType: 'app' as const,
@@ -2130,6 +2237,8 @@ export default function LauncherStudio({
                           setSimSettingsOpen(true);
                         } else if (item.actionType === 'phone') {
                           setSimPhoneOpen(true);
+                        } else if (item.actionType === 'bt-music') {
+                          openSimBtMusicPlayer();
                         }
                       }}
                       className="flex-1 w-full flex flex-col items-center justify-center gap-1 cursor-pointer"
@@ -2148,6 +2257,175 @@ export default function LauncherStudio({
                     </button>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Interactive Built-In Full-Screen Borderless Bluetooth Music Player Overlay */}
+          {simBtMusicOpen && (
+            <div
+              style={{
+                background: `linear-gradient(135deg, ${palette.bgGradientStart} 0%, ${palette.bgGradientEnd} 100%)`,
+              }}
+              className="absolute inset-0 z-20 px-5 sm:px-7 py-4 sm:py-5 flex flex-col justify-between gap-3 sm:gap-4 select-none"
+            >
+              {/* Header Bar */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSimBtMusicOpen(false)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/22 border border-white/20 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer shrink-0"
+                  >
+                    <Home className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <span>Home</span>
+                  </button>
+                  <div className="flex items-center gap-2 min-w-0 pl-1">
+                    <Music className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />
+                    <span className="text-sm sm:text-lg font-bold text-white font-display whitespace-nowrap">
+                      Bluetooth Music
+                    </span>
+                    <span className="text-xs sm:text-sm text-white/75 truncate">
+                      · {simBtConnectedDevice ?? 'Not Connected'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimBtMusicOpen(false);
+                      setSimBtAppOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/22 border border-white/20 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer"
+                  >
+                    <Bluetooth className="w-3.5 h-3.5" />
+                    <span>Bluetooth</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSimBtMusicOpen(false)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/22 border border-white/20 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Close</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Center 2-Column Hero: Left Reactive Visualizer + Right Multi-Line Wrapping Track Info */}
+              <div className="flex-1 grid grid-cols-12 gap-5 sm:gap-7 items-center min-h-0">
+                <div
+                  style={{
+                    background: `linear-gradient(145deg, ${palette.accentSoft}99 0%, ${palette.surfaceAlt}CC 100%)`,
+                    borderColor: `${palette.border}55`,
+                  }}
+                  className="col-span-5 h-full max-h-[260px] rounded-2xl border backdrop-blur-md p-4 sm:p-5 flex flex-col justify-between min-h-0 overflow-hidden"
+                >
+                  <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono uppercase tracking-wider text-white/75">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Bluetooth className="w-3.5 h-3.5" />
+                      <span>BT Audio</span>
+                    </span>
+                    <span className="font-semibold text-white/90">
+                      {simPlaying ? 'Playing' : 'Paused'}
+                    </span>
+                  </div>
+
+                  <div className="flex-1 min-h-0 mt-2">
+                    <MediaVisualizerBars
+                      isPlaying={simPlaying}
+                      isRadio={false}
+                      accentColor={palette.accent}
+                      burstSeed={simTrackIdx * 10}
+                      size="player"
+                    />
+                  </div>
+                </div>
+
+                <div className="col-span-7 flex flex-col justify-center min-w-0 pr-1 sm:pr-3">
+                  <div className="text-2xl sm:text-4xl font-bold text-white leading-tight break-words">
+                    {currentTrack.title}
+                  </div>
+                  <div className="text-base sm:text-2xl font-medium text-white/80 mt-2.5 leading-snug break-words">
+                    {currentTrack.album}
+                  </div>
+                  <div className="text-base sm:text-xl font-normal text-white/65 mt-1 leading-snug break-words">
+                    {currentTrack.artist}
+                  </div>
+                </div>
+              </div>
+
+              {/* Progress Bar + Timestamps */}
+              <div className="space-y-1.5 px-1">
+                <div className="relative h-5 flex items-center">
+                  <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden">
+                    <div
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          (simTrackElapsedSec / Math.max(1, currentTrack.durationSec)) * 100
+                        )}%`,
+                      }}
+                      className="h-full bg-white rounded-full transition-[width] duration-300"
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Track progress"
+                    min={0}
+                    max={currentTrack.durationSec}
+                    value={Math.min(simTrackElapsedSec, currentTrack.durationSec)}
+                    onChange={(e) => setSimTrackElapsedSec(Number(e.target.value))}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs sm:text-sm font-mono tabular-nums text-white/80">
+                  <span>{formatSimTrackClock(simTrackElapsedSec)}</span>
+                  <span>{formatSimTrackClock(currentTrack.durationSec)}</span>
+                </div>
+              </div>
+
+              {/* Large Centered Transport Controls */}
+              <div className="flex items-center justify-center gap-12 sm:gap-20 pb-1">
+                <button
+                  type="button"
+                  aria-label="Previous track"
+                  onClick={() => {
+                    setSimTrackIdx(
+                      (i) => (i - 1 + DEMO_TRACKS.length) % DEMO_TRACKS.length
+                    );
+                    setSimTrackElapsedSec(0);
+                  }}
+                  className="p-2 text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
+                >
+                  <SkipBack className="w-8 h-8 sm:w-10 sm:h-10 fill-current" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={simPlaying ? 'Pause' : 'Play'}
+                  onClick={() => setSimPlaying((p) => !p)}
+                  style={{ color: palette.accent }}
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white shadow-lg flex items-center justify-center hover:scale-105 transition-transform active:scale-95 cursor-pointer"
+                >
+                  {simPlaying ? (
+                    <Pause className="w-8 h-8 sm:w-10 sm:h-10 fill-current" />
+                  ) : (
+                    <Play className="w-8 h-8 sm:w-10 sm:h-10 fill-current ml-1" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next track"
+                  onClick={() => {
+                    setSimTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
+                    setSimTrackElapsedSec(0);
+                  }}
+                  className="p-2 text-white/95 hover:text-white transition-transform active:scale-90 cursor-pointer"
+                >
+                  <SkipForward className="w-8 h-8 sm:w-10 sm:h-10 fill-current" />
+                </button>
               </div>
             </div>
           )}
@@ -3131,7 +3409,10 @@ export default function LauncherStudio({
                 </select>
               </div>
 
-              {slot.actionType !== 'drawer' && slot.actionType !== 'launcher-settings' && (
+              {slot.actionType !== 'drawer' &&
+                slot.actionType !== 'launcher-settings' &&
+                slot.actionType !== 'phone' &&
+                slot.actionType !== 'bt-music' && (
                 <div className="space-y-1">
                   <label
                     htmlFor={`dock-pkg-${slot.slotIndex}`}

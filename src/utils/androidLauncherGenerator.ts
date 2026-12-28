@@ -426,7 +426,7 @@ export interface DockSlotConfig {
   label: string;
   packageName: string;
   iconKey: DockIconKey;
-  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone';
+  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone' | 'bt-music';
 }
 
 export interface DockAppPreset {
@@ -434,7 +434,7 @@ export interface DockAppPreset {
   label: string;
   packageName: string;
   iconKey: DockIconKey;
-  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone';
+  actionType: 'app' | 'comaps' | 'drawer' | 'launcher-settings' | 'phone' | 'bt-music';
 }
 
 export const DOCK_APP_PRESETS: DockAppPreset[] = [
@@ -447,7 +447,7 @@ export const DOCK_APP_PRESETS: DockAppPreset[] = [
   },
   {
     id: 'bt-music',
-    label: 'Bluetooth / BT Music',
+    label: 'Bluetooth / BT Music (Stock)',
     packageName: 'com.hcn.bluetooth',
     iconKey: 'bluetooth',
     actionType: 'app',
@@ -472,6 +472,13 @@ export const DOCK_APP_PRESETS: DockAppPreset[] = [
     packageName: '__PHONE_DIALER__',
     iconKey: 'phone',
     actionType: 'phone',
+  },
+  {
+    id: 'bt-music-player',
+    label: 'BT Music Player (Built-In)',
+    packageName: '__BT_MUSIC__',
+    iconKey: 'music',
+    actionType: 'bt-music',
   },
   {
     id: 'car-settings',
@@ -999,6 +1006,8 @@ export function generateAndroidLauncherProject(
           ? '__LAUNCHER_SETTINGS__'
           : s.actionType === 'phone'
           ? '__PHONE_DIALER__'
+          : s.actionType === 'bt-music'
+          ? '__BT_MUSIC__'
           : s.packageName.trim() || 'com.android.settings';
       return `        DockSlotDefault(${s.slotIndex}, "${resolvedPkg}", R.drawable.${getAndroidDrawableName(
         s.iconKey
@@ -1717,15 +1726,21 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 
 data class LiveMediaState(
     val title: String = "No Media Playing",
+    val album: String = "",
     val artist: String = "Bluetooth Audio Ready",
     val sourcePackage: String = "",
     val isRadio: Boolean = false,
     val isPlaying: Boolean = false,
+    val durationMs: Long = 0L,
+    val positionMs: Long = 0L,
+    val positionUpdatedAtElapsedMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
     val embeddedArtwork: Bitmap? = null
 )
 
@@ -1825,6 +1840,14 @@ class MediaMonitorService : NotificationListenerService() {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        }
+
+        fun seekTo(positionMs: Long) {
+            val controller = activeController ?: return
+            try {
+                controller.transportControls.seekTo(positionMs.coerceAtLeast(0L))
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -1933,20 +1956,31 @@ class MediaMonitorService : NotificationListenerService() {
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
             ?: if (radio) "FM Radio" else "Bluetooth Audio"
+        val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim().orEmpty()
         val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?: if (radio) "NavRadio+" else "Bluetooth Music"
+        val durationMs = (meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
         val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+        val pb = controller.playbackState
+        val playing = pb?.state == PlaybackState.STATE_PLAYING
+        val posMs = (pb?.position ?: 0L).coerceAtLeast(0L)
+        val updatedAt = pb?.lastPositionUpdateTime?.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+        val speed = pb?.playbackSpeed?.takeIf { it > 0f } ?: 1f
 
         currentState = LiveMediaState(
             title = title,
+            album = album,
             artist = artist,
             sourcePackage = pkg,
             isRadio = radio,
             isPlaying = playing,
+            durationMs = durationMs,
+            positionMs = posMs,
+            positionUpdatedAtElapsedMs = updatedAt,
+            playbackSpeed = speed,
             embeddedArtwork = art
         )
         listener?.invoke(currentState)
@@ -2245,14 +2279,15 @@ class AudioVisualizerView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val density = resources.displayMetrics.density
-        val gap = 5f * density
-        val maxBarW = 11f * density
+        val isLarge = h > 100f * density
+        val gap = (if (isLarge) 7f else 5f) * density
+        val maxBarW = (if (isLarge) 18f else 11f) * density
         val totalGap = gap * (BAR_COUNT - 1)
         val barW = ((w - totalGap) / BAR_COUNT).coerceIn(3f * density, maxBarW)
         val totalW = barW * BAR_COUNT + totalGap
         var x = (w - totalW) / 2f
         val radius = barW / 2f
-        val minBarH = (4f * density).coerceAtMost(h * 0.2f)
+        val minBarH = ((if (isLarge) 8f else 4f) * density).coerceAtMost(h * 0.2f)
 
         for (i in 0 until BAR_COUNT) {
             val barH = (h * barLevels[i]).coerceIn(minBarH, h)
@@ -3036,6 +3071,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -3048,6 +3084,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -3257,6 +3294,18 @@ ${kotlinThemePresets}
     private lateinit var launcherSettingsOverlay: LinearLayout
     private lateinit var settingsLeftCard: LinearLayout
     private lateinit var phoneOverlay: LinearLayout
+    private lateinit var btMusicOverlay: LinearLayout
+    private lateinit var btMusicVisualCard: FrameLayout
+    private lateinit var btMusicVisualizer: AudioVisualizerView
+    private lateinit var txtBtMusicConnected: TextView
+    private lateinit var txtBtMusicStatus: TextView
+    private lateinit var txtBtMusicTitle: TextView
+    private lateinit var txtBtMusicAlbum: TextView
+    private lateinit var txtBtMusicArtist: TextView
+    private lateinit var seekBtMusicProgress: SeekBar
+    private lateinit var txtBtMusicElapsed: TextView
+    private lateinit var txtBtMusicDuration: TextView
+    private lateinit var btnBtMusicPlayPause: ImageButton
     private lateinit var txtPhoneConnectedSub: TextView
     private lateinit var tabPhoneDialer: TextView
     private lateinit var tabPhoneFavorites: TextView
@@ -3344,7 +3393,16 @@ ${kotlinThemePresets}
     private var lastConnectedDeviceAddress: String? = null
     private var lastConnectedPhoneName: String? = null
     private var showingRadioSource = false
+    private var btMusicUserSeeking = false
     private val bgSwitchHandler = Handler(Looper.getMainLooper())
+    private val btMusicProgressRunnable = object : Runnable {
+        override fun run() {
+            if (::btMusicOverlay.isInitialized && btMusicOverlay.visibility == View.VISIBLE) {
+                updateBtMusicProgressBar(MediaMonitorService.currentState)
+                bgSwitchHandler.postDelayed(this, 500L)
+            }
+        }
+    }
     private var pendingReturnHomeRunnable: Runnable? = null
     private val drawerApps = mutableListOf<ResolveInfo>()
     private var phoneActiveTab = "dialer"
@@ -3543,6 +3601,18 @@ ${kotlinThemePresets}
         appDrawerRecycler = findViewById(R.id.appDrawerRecycler)
         launcherSettingsOverlay = findViewById(R.id.launcherSettingsOverlay)
         phoneOverlay = findViewById(R.id.phoneOverlay)
+        btMusicOverlay = findViewById(R.id.btMusicOverlay)
+        btMusicVisualCard = findViewById(R.id.btMusicVisualCard)
+        btMusicVisualizer = findViewById(R.id.btMusicVisualizer)
+        txtBtMusicConnected = findViewById(R.id.txtBtMusicConnected)
+        txtBtMusicStatus = findViewById(R.id.txtBtMusicStatus)
+        txtBtMusicTitle = findViewById(R.id.txtBtMusicTitle)
+        txtBtMusicAlbum = findViewById(R.id.txtBtMusicAlbum)
+        txtBtMusicArtist = findViewById(R.id.txtBtMusicArtist)
+        seekBtMusicProgress = findViewById(R.id.seekBtMusicProgress)
+        txtBtMusicElapsed = findViewById(R.id.txtBtMusicElapsed)
+        txtBtMusicDuration = findViewById(R.id.txtBtMusicDuration)
+        btnBtMusicPlayPause = findViewById(R.id.btnBtMusicPlayPause)
         txtPhoneConnectedSub = findViewById(R.id.txtPhoneConnectedSub)
         tabPhoneDialer = findViewById(R.id.tabPhoneDialer)
         tabPhoneFavorites = findViewById(R.id.tabPhoneFavorites)
@@ -3714,6 +3784,7 @@ ${kotlinThemePresets}
         setupLauncherSettingsOverlay()
         setupMaterialIconPickerOverlay()
         setupPhoneOverlay()
+        setupBtMusicOverlay()
         requestGpsIfNeeded()
         refreshBluetoothStatus()
         refreshWeatherIfNeeded(force = false)
@@ -3736,6 +3807,9 @@ ${kotlinThemePresets}
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         isCoMapsPipActive = false
+        if (btMusicOverlay.visibility == View.VISIBLE) {
+            closeBtMusicOverlay()
+        }
         if (currentHomePage != 0) {
             setHomePage(0, animate = true)
         }
@@ -3762,7 +3836,15 @@ ${kotlinThemePresets}
         if (showMapCard) {
             mapView.post { refreshInCardMapTiles() }
         }
-        mediaVisualizer.onHostResume()
+        if (btMusicOverlay.visibility == View.VISIBLE) {
+            mediaVisualizer.onHostPause()
+            btMusicVisualizer.onHostResume()
+            bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
+            bgSwitchHandler.post(btMusicProgressRunnable)
+        } else {
+            btMusicVisualizer.onHostPause()
+            mediaVisualizer.onHostResume()
+        }
         refreshBluetoothStatus(forceProxyRefresh = true)
         refreshPipHintUi()
         if (appDrawerOverlay.visibility == View.VISIBLE) {
@@ -3779,12 +3861,15 @@ ${kotlinThemePresets}
 
     override fun onPause() {
         super.onPause()
+        bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
         mediaVisualizer.onHostPause()
+        btMusicVisualizer.onHostPause()
         mapView.onPause()
     }
 
     override fun onDestroy() {
         cancelPendingReturnHome()
+        bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
         try {
             mapNetworkCallback?.let { cb ->
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -3799,6 +3884,7 @@ ${kotlinThemePresets}
         try { dtmfTone?.release() } catch (_: Throwable) {}
         dtmfTone = null
         mediaVisualizer.onHostPause()
+        btMusicVisualizer.onHostPause()
         super.onDestroy()
     }
 
@@ -4086,6 +4172,13 @@ ${kotlinThemePresets}
         lastConnectedPhoneName = if (connected) (cleanName ?: "Bluetooth Phone") else null
         if (::txtPhoneConnectedSub.isInitialized) {
             txtPhoneConnectedSub.text = if (lastConnectedPhoneName != null) {
+                "·  \$lastConnectedPhoneName"
+            } else {
+                "·  Not Connected"
+            }
+        }
+        if (::txtBtMusicConnected.isInitialized) {
+            txtBtMusicConnected.text = if (lastConnectedPhoneName != null) {
                 "·  \$lastConnectedPhoneName"
             } else {
                 "·  Not Connected"
@@ -4997,12 +5090,21 @@ ${kotlinThemePresets}
             setStroke((1f * density).toInt(), withHexAlpha("38", preset.border))
         }
         mediaVisualizer.setAccentColor(Color.parseColor(preset.accent))
+        btMusicVisualizer.setAccentColor(Color.parseColor(preset.accent))
 
         val overlayBg = withHexAlpha("F4", preset.background)
         launcherSettingsOverlay.setBackgroundColor(overlayBg)
         materialIconPickerOverlay.setBackgroundColor(overlayBg)
         appDrawerOverlay.setBackgroundColor(Color.parseColor(preset.background))
         phoneOverlay.setBackgroundColor(Color.parseColor(preset.background))
+        btMusicOverlay.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor(preset.bgStart),
+                Color.parseColor(preset.background),
+                Color.parseColor(preset.bgEnd)
+            )
+        )
 
         val makeSettingsCard = {
             GradientDrawable().apply {
@@ -5015,6 +5117,16 @@ ${kotlinThemePresets}
         settingsLeftCard.background = makeSettingsCard()
         settingsRightCard.background = makeSettingsCard()
         phoneDialerDisplayCard.background = makeSettingsCard()
+        btMusicVisualCard.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor(preset.accentSoft),
+                Color.parseColor(preset.surfaceAlt)
+            )
+        ).apply {
+            cornerRadius = 24f * density
+            setStroke((1f * density).toInt(), withHexAlpha("44", preset.border))
+        }
     }
 
     private fun openMaterialIconPickerOverlay(slotIndex: Int) {
@@ -5345,7 +5457,7 @@ ${kotlinThemePresets}
                     }
                     currentPkg == LAUNCHER_SETTINGS_SENTINEL -> showLauncherSettingsDialog()
                     currentPkg == PHONE_DIALER_SENTINEL -> openPhoneOverlay()
-                    currentPkg == BT_MUSIC_SENTINEL -> launchBtMusicPlayer()
+                    currentPkg == BT_MUSIC_SENTINEL -> openBtMusicOverlay()
                     currentPkg == "app.comaps.google" || currentPkg == "app.comaps.fdroid" ||
                         currentPkg.startsWith("app.comaps.google/") || currentPkg.startsWith("app.comaps.fdroid/") -> {
                         toggleCoMapsPipFromDock()
@@ -5384,7 +5496,8 @@ ${kotlinThemePresets}
                     ) { chosen ->
                         if (chosen == DRAWER_SENTINEL ||
                             chosen == LAUNCHER_SETTINGS_SENTINEL ||
-                            chosen == PHONE_DIALER_SENTINEL
+                            chosen == PHONE_DIALER_SENTINEL ||
+                            chosen == BT_MUSIC_SENTINEL
                         ) {
                             prefs.edit().remove("\$KEY_DOCK_ICON_PREFIX\$idx").apply()
                         }
@@ -5437,6 +5550,11 @@ ${kotlinThemePresets}
                 btn.setImageResource(R.drawable.ic_dock_phone)
                 return
             }
+            if (pkg == BT_MUSIC_SENTINEL) {
+                btn.imageTintList = null
+                btn.setImageResource(R.drawable.ic_dock_music)
+                return
+            }
             if (pkg == fallback.packageName) {
                 btn.imageTintList = null
                 btn.setImageResource(fallback.fallbackIconRes)
@@ -5456,6 +5574,11 @@ ${kotlinThemePresets}
         if (pkg == PHONE_DIALER_SENTINEL) {
             btn.imageTintList = null
             btn.setImageResource(R.drawable.ic_dock_phone)
+            return
+        }
+        if (pkg == BT_MUSIC_SENTINEL) {
+            btn.imageTintList = null
+            btn.setImageResource(R.drawable.ic_dock_music)
             return
         }
         if (pkg.contains('/')) {
@@ -5491,6 +5614,8 @@ ${kotlinThemePresets}
             targets.add(DRAWER_SENTINEL)
             labels.add("Phone Dialer & Book (Built-In)")
             targets.add(PHONE_DIALER_SENTINEL)
+            labels.add("BT Music Player (Built-In)")
+            targets.add(BT_MUSIC_SENTINEL)
             labels.add("Launcher Options (Built-In)")
             targets.add(LAUNCHER_SETTINGS_SENTINEL)
         }
@@ -5593,7 +5718,11 @@ ${kotlinThemePresets}
             cancelPendingReturnHome()
         }
         if (target == BT_MUSIC_SENTINEL) {
-            launchBtMusicPlayer(keepInBackground = keepInBackground)
+            if (keepInBackground) {
+                launchBtMusicPlayer(keepInBackground = true)
+            } else {
+                openBtMusicOverlay()
+            }
             return
         }
         if (target == LAUNCHER_SETTINGS_SENTINEL) {
@@ -5749,7 +5878,8 @@ ${kotlinThemePresets}
         val overlayOpen = appDrawerOverlay.visibility == View.VISIBLE ||
             launcherSettingsOverlay.visibility == View.VISIBLE ||
             materialIconPickerOverlay.visibility == View.VISIBLE ||
-            phoneOverlay.visibility == View.VISIBLE
+            phoneOverlay.visibility == View.VISIBLE ||
+            btMusicOverlay.visibility == View.VISIBLE
 
         if (overlayOpen) {
             pagerTracking = false
@@ -6204,6 +6334,15 @@ ${kotlinThemePresets}
             switchMediaSource(true)
         }
 
+        // Tap the shared Media Card to open the built-in Bluetooth Music Player (or Radio if active)
+        rightMusicCard.setOnClickListener {
+            if (showingRadioSource) {
+                launchPackage("${cfg.radioPackage}")
+            } else {
+                openBtMusicOverlay()
+            }
+        }
+
         // Long-press the shared Media Card to grant Notification Listener permission for BT & NavRadio+
         rightMusicCard.setOnLongClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -6220,9 +6359,137 @@ ${kotlinThemePresets}
                     if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
                 )
                 mediaVisualizer.setPlaying(state.isPlaying)
+                renderBtMusicOverlayState(state)
                 refreshBluetoothStatus()
             }
         }
+    }
+
+    private fun setupBtMusicOverlay() {
+        findViewById<View>(R.id.btnBtMusicClose).setOnClickListener {
+            closeBtMusicOverlay()
+        }
+        findViewById<View>(R.id.btnBtMusicBtSettings).setOnClickListener {
+            launchBluetoothConnectionApp()
+        }
+        findViewById<View>(R.id.btnBtMusicStockApp).setOnClickListener {
+            closeBtMusicOverlay()
+            launchBtMusicPlayer(keepInBackground = false)
+        }
+        findViewById<ImageButton>(R.id.btnBtMusicPrev).setOnClickListener {
+            MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+        btnBtMusicPlayPause.setOnClickListener {
+            MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
+        findViewById<ImageButton>(R.id.btnBtMusicNext).setOnClickListener {
+            MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
+        seekBtMusicProgress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val dur = MediaMonitorService.currentState.durationMs
+                    if (dur > 0L) {
+                        val posMs = (dur * progress.toLong()) / 1000L
+                        txtBtMusicElapsed.text = formatTrackClock(posMs)
+                    }
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                btMusicUserSeeking = true
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                btMusicUserSeeking = false
+                val dur = MediaMonitorService.currentState.durationMs
+                val prog = seekBar?.progress ?: 0
+                if (dur > 0L) {
+                    val posMs = (dur * prog.toLong()) / 1000L
+                    MediaMonitorService.seekTo(posMs)
+                }
+            }
+        })
+        renderBtMusicOverlayState(MediaMonitorService.currentState)
+    }
+
+    private fun openBtMusicOverlay() {
+        appDrawerOverlay.visibility = View.GONE
+        launcherSettingsOverlay.visibility = View.GONE
+        materialIconPickerOverlay.visibility = View.GONE
+        phoneOverlay.visibility = View.GONE
+        btMusicOverlay.visibility = View.VISIBLE
+        mediaVisualizer.onHostPause()
+        btMusicVisualizer.onHostResume()
+        renderBtMusicOverlayState(MediaMonitorService.currentState)
+        refreshBluetoothStatus(forceProxyRefresh = true)
+        bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
+        bgSwitchHandler.post(btMusicProgressRunnable)
+
+        // If currently on Radio, switch MCU audio channel to Bluetooth silently in background
+        if (showingRadioSource) {
+            switchMediaSource(false)
+        }
+    }
+
+    private fun closeBtMusicOverlay() {
+        btMusicOverlay.visibility = View.GONE
+        bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
+        btMusicVisualizer.onHostPause()
+        mediaVisualizer.onHostResume()
+    }
+
+    private fun formatTrackClock(ms: Long): String {
+        if (ms <= 0L) return "00:00"
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val mins = totalSec / 60L
+        val secs = totalSec % 60L
+        return String.format(Locale.US, "%02d:%02d", mins, secs)
+    }
+
+    private fun updateBtMusicProgressBar(state: LiveMediaState) {
+        if (btMusicUserSeeking) return
+        val dur = state.durationMs
+        if (dur <= 0L) {
+            seekBtMusicProgress.progress = 0
+            txtBtMusicElapsed.text = if (state.positionMs > 0L) formatTrackClock(state.positionMs) else "--:--"
+            txtBtMusicDuration.text = "--:--"
+            return
+        }
+        val livePos = if (state.isPlaying && state.positionUpdatedAtElapsedMs > 0L) {
+            val delta = ((SystemClock.elapsedRealtime() - state.positionUpdatedAtElapsedMs) *
+                state.playbackSpeed.coerceAtLeast(0f)).toLong()
+            (state.positionMs + delta).coerceIn(0L, dur)
+        } else {
+            state.positionMs.coerceIn(0L, dur)
+        }
+        val permille = ((livePos * 1000L) / dur).toInt().coerceIn(0, 1000)
+        seekBtMusicProgress.progress = permille
+        txtBtMusicElapsed.text = formatTrackClock(livePos)
+        txtBtMusicDuration.text = formatTrackClock(dur)
+    }
+
+    private fun renderBtMusicOverlayState(state: LiveMediaState) {
+        if (!::btMusicOverlay.isInitialized) return
+        txtBtMusicConnected.text = if (lastConnectedPhoneName != null) {
+            "Connected · \$lastConnectedPhoneName"
+        } else {
+            "Bluetooth Audio Ready"
+        }
+        txtBtMusicStatus.text = if (state.isPlaying) "NOW PLAYING" else "PAUSED"
+        txtBtMusicTitle.text = state.title.ifBlank { "No Media Playing" }
+        if (state.album.isNotBlank()) {
+            txtBtMusicAlbum.text = state.album
+            txtBtMusicAlbum.visibility = View.VISIBLE
+        } else {
+            txtBtMusicAlbum.visibility = View.GONE
+        }
+        txtBtMusicArtist.text = state.artist.ifBlank { "Bluetooth Audio" }
+        btnBtMusicPlayPause.setImageResource(
+            if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
+        )
+        btMusicVisualizer.setPlaying(state.isPlaying)
+        updateBtMusicProgressBar(state)
     }
 
     private fun resolveTargetDisplayLabel(target: String): String {
@@ -6347,8 +6614,8 @@ ${kotlinThemePresets}
                 return object : RecyclerView.ViewHolder(cell) {}
             }
 
-            // Position 0 is Launcher Options; Position 1 is Phone; positions 2..N are installed apps
-            override fun getItemCount() = drawerApps.size + 2
+            // Position 0 is Launcher Options; Position 1 is Phone; Position 2 is BT Music; positions 3..N are installed apps
+            override fun getItemCount() = drawerApps.size + 3
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                 val icon = holder.itemView.findViewById<ImageView>(android.R.id.icon)
@@ -6379,7 +6646,20 @@ ${kotlinThemePresets}
                     }
                     return
                 }
-                val info = drawerApps[position - 2]
+                if (position == 2) {
+                    icon.setImageResource(R.drawable.ic_dock_music)
+                    label.text = "BT Music"
+                    holder.itemView.setOnClickListener {
+                        appDrawerOverlay.visibility = View.GONE
+                        openBtMusicOverlay()
+                    }
+                    holder.itemView.setOnLongClickListener {
+                        showPinToDockDialog(BT_MUSIC_SENTINEL, "BT Music")
+                        true
+                    }
+                    return
+                }
+                val info = drawerApps[position - 3]
                 val appLabel = info.loadLabel(packageManager).toString()
                 icon.setImageDrawable(info.loadIcon(packageManager))
                 label.text = appLabel
@@ -7137,7 +7417,11 @@ ${kotlinThemePresets}
                     if (perm == Manifest.permission.ACCESS_FINE_LOCATION) {
                         startGpsUpdates()
                     } else if (perm == Manifest.permission.RECORD_AUDIO) {
-                        mediaVisualizer.onPermissionGranted()
+                        if (btMusicOverlay.visibility == View.VISIBLE) {
+                            btMusicVisualizer.onPermissionGranted()
+                        } else {
+                            mediaVisualizer.onPermissionGranted()
+                        }
                     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                         perm == Manifest.permission.BLUETOOTH_CONNECT
                     ) {
@@ -7193,6 +7477,9 @@ ${kotlinThemePresets}
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            btMusicOverlay.visibility == View.VISIBLE -> {
+                closeBtMusicOverlay()
+            }
             phoneOverlay.visibility == View.VISIBLE -> {
                 phoneOverlay.visibility = View.GONE
             }
@@ -9823,6 +10110,279 @@ ${[0, 1, 2, 3, 4, 5, 6]
             </LinearLayout>
         </FrameLayout>
     </LinearLayout>
+
+    <!-- BUILT-IN FULL-SCREEN BLUETOOTH MUSIC PLAYER OVERLAY (Borderless, Multi-Line Title, Reactive Visualizer) -->
+    <LinearLayout
+        android:id="@+id/btMusicOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_wallpaper_stock"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingHorizontal="36dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="28dp"
+        android:visibility="gone">
+
+        <!-- Header Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnBtMusicClose"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="20dp"
+                android:text="←  Home"
+                android:textColor="#FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="20dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Bluetooth Music"
+                    android:textColor="#FFFFFF"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtBtMusicConnected"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Bluetooth Audio Ready"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnBtMusicBtSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:text="Bluetooth"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnBtMusicStockApp"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_pill_inactive"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:text="Stock App"
+                android:textColor="#CCFFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Main Hero Split: Left Reactive Visualizer + Right Multi-Line Song Metadata -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="20dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- Left Visualizer Showcase Card (Replaces Spinning Record) -->
+            <FrameLayout
+                android:id="@+id/btMusicVisualCard"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="42dp"
+                android:layout_weight="44"
+                android:background="@drawable/bg_music_card"
+                android:padding="24dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:contentDescription="Bluetooth Audio"
+                        android:src="@drawable/ic_dock_bluetooth" />
+
+                    <TextView
+                        android:id="@+id/txtBtMusicStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFamily="monospace"
+                        android:text="NOW PLAYING"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <${cfg.packageId}.AudioVisualizerView
+                    android:id="@+id/btMusicVisualizer"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_marginTop="36dp"
+                    android:layout_marginBottom="8dp" />
+            </FrameLayout>
+
+            <!-- Right Metadata Column: Wrapping Song Title, Album & Artist -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="56"
+                android:gravity="center_vertical"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/txtBtMusicTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:lineSpacingExtra="4dp"
+                    android:maxLines="3"
+                    android:text="No Media Playing"
+                    android:textColor="#FFFFFF"
+                    android:textSize="38sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtBtMusicAlbum"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="24sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/txtBtMusicArtist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="Bluetooth Audio Ready"
+                    android:textColor="#A6FFFFFF"
+                    android:textSize="24sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Full-Width Playback Progress Bar & Timestamps -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <SeekBar
+                android:id="@+id/seekBtMusicProgress"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:max="1000"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:progress="0"
+                android:progressDrawable="@drawable/bg_bt_seekbar_progress"
+                android:splitTrack="false"
+                android:thumb="@drawable/bg_bt_seekbar_thumb" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/txtBtMusicElapsed"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="monospace"
+                    android:text="--:--"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="18sp" />
+
+                <TextView
+                    android:id="@+id/txtBtMusicDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="--:--"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="18sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Large Centered Transport Controls (Prev · Circular Play/Pause · Next) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btnBtMusicPrev"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Previous Track"
+                android:padding="14dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_media_prev" />
+
+            <ImageButton
+                android:id="@+id/btnBtMusicPlayPause"
+                android:layout_width="88dp"
+                android:layout_height="88dp"
+                android:layout_marginHorizontal="64dp"
+                android:background="@drawable/bg_play_circle"
+                android:contentDescription="Play or Pause"
+                android:padding="20dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_media_pause" />
+
+            <ImageButton
+                android:id="@+id/btnBtMusicNext"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Next Track"
+                android:padding="14dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_media_next" />
+        </LinearLayout>
+    </LinearLayout>
 </FrameLayout>
 `;
 
@@ -9991,6 +10551,40 @@ ${[0, 1, 2, 3, 4, 5, 6]
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
     <solid android:color="#59FFFFFF" />
+</shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_bt_seekbar_progress.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background" android:gravity="center_vertical">
+        <shape android:shape="rectangle">
+            <size android:height="6dp" />
+            <solid android:color="#33FFFFFF" />
+            <corners android:radius="3dp" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress" android:gravity="center_vertical">
+        <clip>
+            <shape android:shape="rectangle">
+                <size android:height="6dp" />
+                <solid android:color="#FFFFFFFF" />
+                <corners android:radius="3dp" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_bt_seekbar_thumb.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <size android:width="18dp" android:height="18dp" />
+    <solid android:color="#FFFFFFFF" />
+    <stroke android:width="2dp" android:color="#40000000" />
 </shape>
 `,
     },
