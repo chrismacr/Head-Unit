@@ -1721,13 +1721,20 @@ object AlbumArtFetcher {
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
 
 data class LiveMediaState(
@@ -1853,6 +1860,8 @@ class MediaMonitorService : NotificationListenerService() {
 
     private var sessionManager: MediaSessionManager? = null
     private val trackedCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
+    @Volatile
+    private var lastRadioNotifLogo: Bitmap? = null
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -1863,12 +1872,111 @@ class MediaMonitorService : NotificationListenerService() {
         super.onListenerConnected()
         instance = this
         sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        try {
+            activeNotifications?.forEach { sbn ->
+                if (isRadioPackage(sbn.packageName ?: "")) {
+                    extractBitmapFromNotification(sbn)?.let { bmp ->
+                        lastRadioNotifLogo = bmp
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
         val component = ComponentName(this, MediaMonitorService::class.java)
         try {
             val controllers = sessionManager?.getActiveSessions(component)
             attachAllControllers(controllers)
             sessionManager?.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
         } catch (_: SecurityException) {
+        }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        super.onNotificationPosted(sbn)
+        if (sbn == null) return
+        val pkg = sbn.packageName ?: return
+        if (!isRadioPackage(pkg)) return
+        val bmp = extractBitmapFromNotification(sbn)
+        if (bmp != null) {
+            lastRadioNotifLogo = bmp
+            val ctrl = activeController
+            if (ctrl != null && isRadioPackage(ctrl.packageName ?: "")) {
+                publishFromController(ctrl)
+            } else if (currentState.isRadio) {
+                currentState = currentState.copy(embeddedArtwork = bmp)
+                listener?.invoke(currentState)
+            }
+        }
+    }
+
+    private fun drawableToBitmap(drawable: Drawable?): Bitmap? {
+        if (drawable == null) return null
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            return drawable.bitmap
+        }
+        val w = drawable.intrinsicWidth.takeIf { it > 0 }?.coerceAtMost(512) ?: 256
+        val h = drawable.intrinsicHeight.takeIf { it > 0 }?.coerceAtMost(512) ?: 256
+        return try {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun extractBitmapFromNotification(sbn: StatusBarNotification): Bitmap? {
+        val notif = sbn.notification ?: return null
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val icon = notif.getLargeIcon()
+                if (icon != null) {
+                    val bmp = drawableToBitmap(icon.loadDrawable(this))
+                    if (bmp != null) return bmp
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return try {
+            @Suppress("DEPRECATION")
+            notif.largeIcon
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeUriBitmap(uriStr: String?): Bitmap? {
+        if (uriStr.isNullOrBlank()) return null
+        return try {
+            val uri = Uri.parse(uriStr)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                BitmapFactory.decodeFile(uri.path, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
+                    sample *= 2
+                }
+                BitmapFactory.decodeFile(uri.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            } else {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                var sample = 1
+                while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
+                    sample *= 2
+                }
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(
+                        stream,
+                        null,
+                        BitmapFactory.Options().apply { inSampleSize = sample }
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -1962,8 +2070,14 @@ class MediaMonitorService : NotificationListenerService() {
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?: if (radio) "NavRadio+" else "Bluetooth Music"
         val durationMs = (meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
+        val artUri = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
         val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: decodeUriBitmap(artUri)
+            ?: if (radio) lastRadioNotifLogo else null
         val pb = controller.playbackState
         val playing = pb?.state == PlaybackState.STATE_PLAYING
         val posMs = (pb?.position ?: 0L).coerceAtLeast(0L)
@@ -3471,6 +3585,8 @@ ${kotlinThemePresets}
     private lateinit var btnMediaSrcRadio: LinearLayout
     private lateinit var imgMediaSrcRadio: ImageView
     private lateinit var txtMediaSrcRadio: TextView
+    private lateinit var radioLogoFrame: FrameLayout
+    private lateinit var imgRadioStationLogo: ImageView
     private lateinit var txtTrackTitle: TextView
     private lateinit var txtTrackArtist: TextView
     private lateinit var mediaVisualizer: AudioVisualizerView
@@ -3822,6 +3938,8 @@ ${kotlinThemePresets}
         btnMediaSrcRadio = findViewById(R.id.btnMediaSrcRadio)
         imgMediaSrcRadio = findViewById(R.id.imgMediaSrcRadio)
         txtMediaSrcRadio = findViewById(R.id.txtMediaSrcRadio)
+        radioLogoFrame = findViewById(R.id.radioLogoFrame)
+        imgRadioStationLogo = findViewById(R.id.imgRadioStationLogo)
         txtTrackTitle = findViewById(R.id.txtTrackTitle)
         txtTrackArtist = findViewById(R.id.txtTrackArtist)
         mediaVisualizer = findViewById(R.id.mediaVisualizer)
@@ -6963,9 +7081,29 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun updateRadioLogoUi(isRadio: Boolean, logo: Bitmap?) {
+        if (!::radioLogoFrame.isInitialized) return
+        if (isRadio && logo != null) {
+            imgRadioStationLogo.setImageBitmap(logo)
+            radioLogoFrame.visibility = View.VISIBLE
+            txtTrackTitle.textSize = 24f
+            txtTrackTitle.maxLines = 1
+            txtTrackArtist.textSize = 17f
+        } else {
+            imgRadioStationLogo.setImageDrawable(null)
+            radioLogoFrame.visibility = View.GONE
+            txtTrackTitle.textSize = 32f
+            txtTrackTitle.maxLines = 2
+            txtTrackArtist.textSize = 22f
+        }
+    }
+
     private fun switchMediaSource(toRadio: Boolean) {
         showingRadioSource = toRadio
         updateMediaSourceButtons(toRadio)
+        if (!toRadio) {
+            updateRadioLogoUi(false, null)
+        }
         mediaVisualizer.setPlaying(true)
 
         // 1. Silent background switch if the target source already has an active MediaSession
@@ -7021,6 +7159,7 @@ ${kotlinThemePresets}
             runOnUiThread {
                 showingRadioSource = state.isRadio
                 updateMediaSourceButtons(state.isRadio)
+                updateRadioLogoUi(state.isRadio, state.embeddedArtwork)
                 txtTrackTitle.text = state.title
                 txtTrackArtist.text = state.artist
                 btnMediaPlayPause.setImageResource(
@@ -8659,6 +8798,27 @@ ${kotlinThemePresets}
                             android:layout_width="match_parent"
                             android:layout_height="0dp"
                             android:layout_weight="1" />
+
+                        <FrameLayout
+                            android:id="@+id/radioLogoFrame"
+                            android:layout_width="wrap_content"
+                            android:layout_height="84dp"
+                            android:layout_gravity="center_horizontal"
+                            android:layout_marginBottom="10dp"
+                            android:background="@drawable/bg_radio_logo_badge"
+                            android:clipToOutline="true"
+                            android:padding="6dp"
+                            android:visibility="gone">
+
+                            <ImageView
+                                android:id="@+id/imgRadioStationLogo"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:adjustViewBounds="true"
+                                android:contentDescription="Radio Station Logo"
+                                android:maxWidth="220dp"
+                                android:scaleType="fitCenter" />
+                        </FrameLayout>
 
                         <TextView
                             android:id="@+id/txtTrackTitle"
@@ -11221,6 +11381,17 @@ ${[0, 1, 2, 3, 4, 5, 6]
     <size android:width="18dp" android:height="18dp" />
     <solid android:color="#FFFFFFFF" />
     <stroke android:width="2dp" android:color="#40000000" />
+</shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_radio_logo_badge.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#26FFFFFF" />
+    <stroke android:width="1dp" android:color="#40FFFFFF" />
+    <corners android:radius="14dp" />
 </shape>
 `,
     },

@@ -332,10 +332,10 @@ const DEMO_TRACKS = [
 ];
 
 const DEMO_STATIONS = [
-  { freq: '94.9', rds: 'WILD 94.9' },
-  { freq: '98.5', rds: 'KUFX FOX' },
-  { freq: '102.1', rds: 'KDFC FM' },
-  { freq: '106.1', rds: 'KMEL FM' },
+  { freq: '94.9', rds: 'WILD 94.9', callsign: 'WiLD', sub: '94.9 FM', bgFrom: '#EC4899', bgTo: '#7C3AED' },
+  { freq: '98.5', rds: 'KUFX FOX', callsign: 'THE FOX', sub: '98.5 CLASSIC ROCK', bgFrom: '#EA580C', bgTo: '#B91C1C' },
+  { freq: '102.1', rds: 'KDFC FM', callsign: 'KDFC', sub: 'CLASSICAL 102.1', bgFrom: '#0284C7', bgTo: '#1E3A8A' },
+  { freq: '106.1', rds: 'KMEL FM', callsign: 'KMEL', sub: '106.1 HITS', bgFrom: '#10B981', bgTo: '#047857' },
 ];
 
 function renderDockIcon(iconKey: DockIconKey, className = 'w-6 h-6') {
@@ -1531,16 +1531,31 @@ export default function LauncherStudio({
                       </div>
                     </div>
                   ) : (
-                    <div className="relative z-10 text-center px-1 space-y-2 my-0.5">
-                      <div>
-                        <div className="text-2xl sm:text-4xl font-bold font-mono tabular-nums text-white leading-tight">
-                          {currentStation.freq}{' '}
-                          <span className="text-sm sm:text-lg font-medium text-white/85">
-                            MHz
+                    <div className="relative z-10 text-center px-1 space-y-1.5 my-0.5">
+                      <div className="flex items-center justify-center gap-2.5">
+                        <div
+                          style={{
+                            background: `linear-gradient(135deg, ${currentStation.bgFrom} 0%, ${currentStation.bgTo} 100%)`,
+                          }}
+                          className="h-12 sm:h-14 px-3 rounded-xl border border-white/35 shadow-sm flex flex-col items-center justify-center shrink-0"
+                        >
+                          <span className="text-sm sm:text-base font-black tracking-tight text-white leading-none">
+                            {currentStation.callsign}
+                          </span>
+                          <span className="text-[8px] sm:text-[9px] font-bold tracking-wider text-white/85 uppercase mt-0.5">
+                            {currentStation.sub}
                           </span>
                         </div>
-                        <div className="text-base sm:text-lg font-medium text-white/90 truncate mt-0.5">
-                          {currentStation.rds}
+                        <div className="text-left min-w-0">
+                          <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white leading-tight">
+                            {currentStation.freq}{' '}
+                            <span className="text-xs sm:text-sm font-medium text-white/85">
+                              MHz
+                            </span>
+                          </div>
+                          <div className="text-xs sm:text-sm font-medium text-white/90 truncate">
+                            {currentStation.rds}
+                          </div>
                         </div>
                       </div>
                       <div className="grid grid-cols-4 gap-1.5">
