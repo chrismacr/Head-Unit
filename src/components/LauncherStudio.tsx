@@ -2271,38 +2271,22 @@ export default function LauncherStudio({
             >
               {/* Header Bar */}
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setSimBtMusicOpen(false)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/22 border border-white/20 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer shrink-0"
+                <div className="flex items-center gap-3 min-w-0">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    className="w-7 h-7 sm:w-9 sm:h-9 text-white shrink-0"
+                    aria-hidden="true"
                   >
-                    <Home className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    <span>Home</span>
-                  </button>
-                  <div className="flex items-center gap-2 min-w-0 pl-1">
-                    <Music className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />
-                    <span className="text-sm sm:text-lg font-bold text-white font-display whitespace-nowrap">
-                      Bluetooth Music
-                    </span>
-                    <span className="text-xs sm:text-sm text-white/75 truncate">
-                      · {simBtConnectedDevice ?? 'Not Connected'}
-                    </span>
-                  </div>
+                    <path d="M11.15,8.91L7.04,4.8H6.32v5.46L3.02,6.96L2,7.98L6.02,12L2,16.02l1.02,1.02l3.3,-3.3V19.2h0.72l4.11,-4.11L8.06,12L11.15,8.91zM7.76,7.56l1.35,1.35l-1.35,1.35V7.56zM9.11,15.09l-1.35,1.35v-2.7L9.11,15.09z" />
+                    <path d="M17,4.8v8.44c-0.47,-0.27 -1.02,-0.44 -1.6,-0.44c-1.77,0 -3.2,1.43 -3.2,3.2s1.43,3.2 3.2,3.2s3.2,-1.43 3.2,-3.2V8h3.2V4.8H17z" />
+                  </svg>
+                  <span className="text-lg sm:text-2xl font-bold text-white font-display truncate">
+                    {simBtConnectedDevice ?? 'Not Connected'}
+                  </span>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSimBtMusicOpen(false);
-                      setSimBtAppOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/22 border border-white/20 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer"
-                  >
-                    <Bluetooth className="w-3.5 h-3.5" />
-                    <span>Bluetooth</span>
-                  </button>
                   <button
                     type="button"
                     onClick={() => setSimBtMusicOpen(false)}
@@ -2321,19 +2305,9 @@ export default function LauncherStudio({
                     background: `linear-gradient(145deg, ${palette.accentSoft}99 0%, ${palette.surfaceAlt}CC 100%)`,
                     borderColor: `${palette.border}55`,
                   }}
-                  className="col-span-5 h-full max-h-[260px] rounded-2xl border backdrop-blur-md p-4 sm:p-5 flex flex-col justify-between min-h-0 overflow-hidden"
+                  className="col-span-5 h-full max-h-[260px] rounded-2xl border backdrop-blur-md p-4 sm:p-5 flex flex-col justify-end min-h-0 overflow-hidden"
                 >
-                  <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono uppercase tracking-wider text-white/75">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Bluetooth className="w-3.5 h-3.5" />
-                      <span>BT Audio</span>
-                    </span>
-                    <span className="font-semibold text-white/90">
-                      {simPlaying ? 'Playing' : 'Paused'}
-                    </span>
-                  </div>
-
-                  <div className="flex-1 min-h-0 mt-2">
+                  <div className="flex-1 min-h-0">
                     <MediaVisualizerBars
                       isPlaying={simPlaying}
                       isRadio={false}

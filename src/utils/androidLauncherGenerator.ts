@@ -3298,7 +3298,6 @@ ${kotlinThemePresets}
     private lateinit var btMusicVisualCard: FrameLayout
     private lateinit var btMusicVisualizer: AudioVisualizerView
     private lateinit var txtBtMusicConnected: TextView
-    private lateinit var txtBtMusicStatus: TextView
     private lateinit var txtBtMusicTitle: TextView
     private lateinit var txtBtMusicAlbum: TextView
     private lateinit var txtBtMusicArtist: TextView
@@ -3605,7 +3604,6 @@ ${kotlinThemePresets}
         btMusicVisualCard = findViewById(R.id.btMusicVisualCard)
         btMusicVisualizer = findViewById(R.id.btMusicVisualizer)
         txtBtMusicConnected = findViewById(R.id.txtBtMusicConnected)
-        txtBtMusicStatus = findViewById(R.id.txtBtMusicStatus)
         txtBtMusicTitle = findViewById(R.id.txtBtMusicTitle)
         txtBtMusicAlbum = findViewById(R.id.txtBtMusicAlbum)
         txtBtMusicArtist = findViewById(R.id.txtBtMusicArtist)
@@ -4178,11 +4176,7 @@ ${kotlinThemePresets}
             }
         }
         if (::txtBtMusicConnected.isInitialized) {
-            txtBtMusicConnected.text = if (lastConnectedPhoneName != null) {
-                "·  \$lastConnectedPhoneName"
-            } else {
-                "·  Not Connected"
-            }
+            txtBtMusicConnected.text = lastConnectedPhoneName ?: "Not Connected"
         }
         val displayTitle = when {
             connected && cleanName != null -> cleanName
@@ -6369,13 +6363,6 @@ ${kotlinThemePresets}
         findViewById<View>(R.id.btnBtMusicClose).setOnClickListener {
             closeBtMusicOverlay()
         }
-        findViewById<View>(R.id.btnBtMusicBtSettings).setOnClickListener {
-            launchBluetoothConnectionApp()
-        }
-        findViewById<View>(R.id.btnBtMusicStockApp).setOnClickListener {
-            closeBtMusicOverlay()
-            launchBtMusicPlayer(keepInBackground = false)
-        }
         findViewById<ImageButton>(R.id.btnBtMusicPrev).setOnClickListener {
             MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
         }
@@ -6471,12 +6458,7 @@ ${kotlinThemePresets}
 
     private fun renderBtMusicOverlayState(state: LiveMediaState) {
         if (!::btMusicOverlay.isInitialized) return
-        txtBtMusicConnected.text = if (lastConnectedPhoneName != null) {
-            "Connected · \$lastConnectedPhoneName"
-        } else {
-            "Bluetooth Audio Ready"
-        }
-        txtBtMusicStatus.text = if (state.isPlaying) "NOW PLAYING" else "PAUSED"
+        txtBtMusicConnected.text = lastConnectedPhoneName ?: "Not Connected"
         txtBtMusicTitle.text = state.title.ifBlank { "No Media Playing" }
         if (state.album.isNotBlank()) {
             txtBtMusicAlbum.text = state.album
@@ -10132,6 +10114,26 @@ ${[0, 1, 2, 3, 4, 5, 6]
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <ImageView
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:contentDescription="Bluetooth Music"
+                android:src="@drawable/ic_bt_music_header" />
+
+            <TextView
+                android:id="@+id/txtBtMusicConnected"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="14dp"
+                android:layout_marginEnd="16dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="Not Connected"
+                android:textColor="#FFFFFF"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
             <TextView
                 android:id="@+id/btnBtMusicClose"
                 android:layout_width="wrap_content"
@@ -10140,62 +10142,9 @@ ${[0, 1, 2, 3, 4, 5, 6]
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingHorizontal="20dp"
-                android:text="←  Home"
-                android:textColor="#FFFFFF"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="20dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Bluetooth Music"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txtBtMusicConnected"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Bluetooth Audio Ready"
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/btnBtMusicBtSettings"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:layout_marginEnd="10dp"
-                android:background="@drawable/bg_pill_inactive"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
                 android:paddingHorizontal="18dp"
-                android:text="Bluetooth"
+                android:text="Close"
                 android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnBtMusicStockApp"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:background="@drawable/bg_pill_inactive"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="18dp"
-                android:text="Stock App"
-                android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -10220,37 +10169,12 @@ ${[0, 1, 2, 3, 4, 5, 6]
                 android:background="@drawable/bg_music_card"
                 android:padding="24dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:contentDescription="Bluetooth Audio"
-                        android:src="@drawable/ic_dock_bluetooth" />
-
-                    <TextView
-                        android:id="@+id/txtBtMusicStatus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:fontFamily="monospace"
-                        android:text="NOW PLAYING"
-                        android:textColor="#CCFFFFFF"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
                 <${cfg.packageId}.AudioVisualizerView
                     android:id="@+id/btMusicVisualizer"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:layout_marginTop="36dp"
-                    android:layout_marginBottom="8dp" />
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="4dp" />
             </FrameLayout>
 
             <!-- Right Metadata Column: Wrapping Song Title, Album & Artist -->
@@ -10650,6 +10574,23 @@ ${[0, 1, 2, 3, 4, 5, 6]
     {
       path: 'app/src/main/res/drawable/ic_media_play.xml',
       content: vectorDrawableXml('M8,5v14l11,-7z', playIconFill, 36),
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_bt_music_header.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="${iconFill}"
+        android:pathData="M11.15,8.91L7.04,4.8H6.32v5.46L3.02,6.96L2,7.98L6.02,12L2,16.02l1.02,1.02l3.3,-3.3V19.2h0.72l4.11,-4.11L8.06,12L11.15,8.91zM7.76,7.56l1.35,1.35l-1.35,1.35V7.56zM9.11,15.09l-1.35,1.35v-2.7L9.11,15.09z" />
+    <path
+        android:fillColor="${iconFill}"
+        android:pathData="M17,4.8v8.44c-0.47,-0.27 -1.02,-0.44 -1.6,-0.44c-1.77,0 -3.2,1.43 -3.2,3.2s1.43,3.2 3.2,3.2s3.2,-1.43 3.2,-3.2V8h3.2V4.8H17z" />
+</vector>
+`,
     },
     {
       path: 'app/src/main/res/drawable/ic_weather_sun.xml',
