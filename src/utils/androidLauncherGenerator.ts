@@ -3543,6 +3543,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val REQ_PICK_APPWIDGET = 1001
         private const val REQ_CREATE_APPWIDGET = 1002
         private const val REQ_LOCATION_PERM = 1003
+        private const val EXTRA_BG_SOURCE_SWITCH_RETURN = "bg_source_switch_return"
         private const val PREFS_NAME = "za001_launcher_prefs"
         private const val KEY_BOUND_WIDGET_ID = "bound_widget_id"
         private const val KEY_BOUND_WIDGET_P2_TOP = "bound_widget_id_p2_top"
@@ -3797,6 +3798,7 @@ ${kotlinThemePresets}
     private var showingRadioSource = false
     private var btMusicUserSeeking = false
     private val bgSwitchHandler = Handler(Looper.getMainLooper())
+    private var bgSwitchReturnExpectedUntilMs = 0L
     private val tripWidgetBindings = LinkedHashMap<String, TripWidgetRefs>()
     private val compassWidgetBindings = LinkedHashMap<String, CompassWidgetRefs>()
     private var tripDistanceMeters = 0.0
@@ -4257,11 +4259,16 @@ ${kotlinThemePresets}
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         isCoMapsPipActive = false
-        if (btMusicOverlay.visibility == View.VISIBLE) {
-            closeBtMusicOverlay()
-        }
-        if (currentHomePage != 0) {
-            setHomePage(0, animate = true)
+        val isBgSwitchReturn = intent.getBooleanExtra(EXTRA_BG_SOURCE_SWITCH_RETURN, false) ||
+            SystemClock.elapsedRealtime() <= bgSwitchReturnExpectedUntilMs
+        bgSwitchReturnExpectedUntilMs = 0L
+        if (!isBgSwitchReturn) {
+            if (btMusicOverlay.visibility == View.VISIBLE) {
+                closeBtMusicOverlay()
+            }
+            if (currentHomePage != 0) {
+                setHomePage(0, animate = true)
+            }
         }
     }
 
@@ -4345,19 +4352,24 @@ ${kotlinThemePresets}
         super.onDestroy()
     }
 
-    private fun cancelPendingReturnHome() {
+    private fun cancelPendingReturnHome(clearWindow: Boolean = false) {
         pendingReturnHomeRunnable?.let { bgSwitchHandler.removeCallbacks(it) }
         pendingReturnHomeRunnable = null
+        if (clearWindow) {
+            bgSwitchReturnExpectedUntilMs = 0L
+        }
     }
 
     private fun scheduleReturnHomeAfterBackgroundSwitch(delayMs: Long = 650L) {
         cancelPendingReturnHome()
+        bgSwitchReturnExpectedUntilMs = SystemClock.elapsedRealtime() + delayMs + 1500L
         val runnable = Runnable {
             pendingReturnHomeRunnable = null
             try {
                 val homeIntent = Intent(this, MainActivity::class.java).apply {
                     action = Intent.ACTION_MAIN
                     addCategory(Intent.CATEGORY_HOME)
+                    putExtra(EXTRA_BG_SOURCE_SWITCH_RETURN, true)
                     addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
@@ -6151,7 +6163,7 @@ ${kotlinThemePresets}
 
     private fun launchComponent(pkg: String, cls: String, keepInBackground: Boolean = false) {
         if (!keepInBackground) {
-            cancelPendingReturnHome()
+            cancelPendingReturnHome(clearWindow = true)
         }
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -6172,7 +6184,7 @@ ${kotlinThemePresets}
 
     private fun launchPackage(target: String, keepInBackground: Boolean = false) {
         if (!keepInBackground) {
-            cancelPendingReturnHome()
+            cancelPendingReturnHome(clearWindow = true)
         }
         if (target == BT_MUSIC_SENTINEL) {
             if (keepInBackground) {
