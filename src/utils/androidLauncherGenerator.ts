@@ -1774,6 +1774,10 @@ class MediaMonitorService : NotificationListenerService() {
         private var instance: MediaMonitorService? = null
         @Volatile
         private var allControllers: List<MediaController> = emptyList()
+        @Volatile
+        private var preferBluetoothSource: Boolean = false
+        @Volatile
+        private var radioSuppressedUntilMs: Long = 0L
 
         fun isRadioPackage(pkg: String): Boolean {
             return pkg == CONFIGURED_RADIO_PKG ||
@@ -1826,20 +1830,28 @@ class MediaMonitorService : NotificationListenerService() {
             }
         }
 
-        fun pauseRadioSessions(context: Context) {
+        fun clearBluetoothPreference() {
+            preferBluetoothSource = false
+            radioSuppressedUntilMs = 0L
+        }
+
+        fun selectBluetoothSource(context: Context) {
+            preferBluetoothSource = true
+            radioSuppressedUntilMs = SystemClock.elapsedRealtime() + 2500L
             instance?.refreshActiveSessions()
             pauseRadioSessionsOnly()
-            val curPkg = activeController?.packageName ?: ""
-            if (isRadioPackage(curPkg)) {
-                val btCtrl = findPreferredBtController(allControllers)
-                activeController = btCtrl
-                if (btCtrl != null) {
-                    instance?.publishFromController(btCtrl)
-                } else {
-                    currentState = currentBtState
-                    listener?.invoke(currentState)
-                }
+            val btCtrl = findPreferredBtController(allControllers)
+            activeController = btCtrl
+            if (btCtrl != null) {
+                instance?.publishFromController(btCtrl)
+            } else {
+                currentState = currentBtState
+                listener?.invoke(currentState)
             }
+        }
+
+        fun pauseRadioSessions(context: Context) {
+            selectBluetoothSource(context)
         }
 
         /**
@@ -1848,6 +1860,13 @@ class MediaMonitorService : NotificationListenerService() {
          * an active session and was resumed silently without opening any UI.
          */
         fun switchSourceInBackground(context: Context, toRadio: Boolean): Boolean {
+            if (toRadio) {
+                preferBluetoothSource = false
+                radioSuppressedUntilMs = 0L
+            } else {
+                preferBluetoothSource = true
+                radioSuppressedUntilMs = SystemClock.elapsedRealtime() + 2500L
+            }
             instance?.refreshActiveSessions()
             val controllers = allControllers
             if (controllers.isEmpty()) return false
@@ -1908,6 +1927,8 @@ class MediaMonitorService : NotificationListenerService() {
          * Sends transport actions strictly to Bluetooth / non-radio music, never to NavRadio+.
          */
         fun sendBtMediaAction(context: Context, keyCode: Int) {
+            preferBluetoothSource = true
+            radioSuppressedUntilMs = SystemClock.elapsedRealtime() + 2500L
             instance?.refreshActiveSessions()
             pauseRadioSessionsOnly()
             val btController = findPreferredBtController(allControllers)
@@ -2187,30 +2208,49 @@ class MediaMonitorService : NotificationListenerService() {
             val cb = object : MediaController.Callback() {
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
                     val pkg = controller.packageName ?: ""
-                    if (!isRadioPackage(pkg)) {
+                    val radio = isRadioPackage(pkg)
+                    if (!radio) {
                         currentBtState = buildStateFromController(controller)
+                    }
+                    if (radio && (preferBluetoothSource || SystemClock.elapsedRealtime() < radioSuppressedUntilMs)) {
+                        return
                     }
                     if (controller == activeController ||
                         controller.playbackState?.state == PlaybackState.STATE_PLAYING
                     ) {
                         activeController = controller
                         publishFromController(controller)
-                    } else if (!isRadioPackage(pkg)) {
+                    } else if (!radio) {
                         listener?.invoke(currentState)
                     }
                 }
 
                 override fun onPlaybackStateChanged(state: PlaybackState?) {
                     val pkg = controller.packageName ?: ""
-                    if (!isRadioPackage(pkg)) {
+                    val radio = isRadioPackage(pkg)
+                    if (!radio) {
                         currentBtState = buildStateFromController(controller)
                     }
                     if (state?.state == PlaybackState.STATE_PLAYING) {
+                        if (radio && SystemClock.elapsedRealtime() < radioSuppressedUntilMs) {
+                            return
+                        }
+                        if (radio) {
+                            preferBluetoothSource = false
+                        } else {
+                            preferBluetoothSource = true
+                        }
                         activeController = controller
                         publishFromController(controller)
                     } else if (controller == activeController) {
+                        if (radio && preferBluetoothSource) {
+                            return
+                        }
                         val otherPlaying = trackedCallbacks.keys.firstOrNull {
-                            it != controller && it.playbackState?.state == PlaybackState.STATE_PLAYING
+                            it != controller &&
+                                it.playbackState?.state == PlaybackState.STATE_PLAYING &&
+                                !(isRadioPackage(it.packageName ?: "") &&
+                                    SystemClock.elapsedRealtime() < radioSuppressedUntilMs)
                         }
                         if (otherPlaying != null) {
                             activeController = otherPlaying
@@ -2218,7 +2258,7 @@ class MediaMonitorService : NotificationListenerService() {
                         } else {
                             publishFromController(controller)
                         }
-                    } else if (!isRadioPackage(pkg)) {
+                    } else if (!radio) {
                         listener?.invoke(currentState)
                     }
                 }
@@ -2232,6 +2272,28 @@ class MediaMonitorService : NotificationListenerService() {
             currentBtState = buildStateFromController(btCtrl)
         } else {
             currentBtState = currentBtState.copy(isPlaying = false)
+        }
+
+        val nowMs = SystemClock.elapsedRealtime()
+        if (preferBluetoothSource) {
+            val playingRadio = controllers.firstOrNull {
+                isRadioPackage(it.packageName ?: "") &&
+                    it.playbackState?.state == PlaybackState.STATE_PLAYING &&
+                    nowMs >= radioSuppressedUntilMs
+            }
+            if (btCtrl != null) {
+                activeController = btCtrl
+                publishFromController(btCtrl)
+            } else if (playingRadio != null) {
+                preferBluetoothSource = false
+                activeController = playingRadio
+                publishFromController(playingRadio)
+            } else {
+                activeController = null
+                currentState = currentBtState
+                listener?.invoke(currentState)
+            }
+            return
         }
 
         activeController = controllers.firstOrNull {
@@ -7331,13 +7393,28 @@ ${kotlinThemePresets}
         }
     }
 
+    private fun renderHomeMediaCard(state: LiveMediaState) {
+        showingRadioSource = state.isRadio
+        updateMediaSourceButtons(state.isRadio)
+        updateRadioLogoUi(state.isRadio, state.embeddedArtwork)
+        txtTrackTitle.text = state.title
+        txtTrackArtist.text = state.artist
+        btnMediaPlayPause.setImageResource(
+            if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
+        )
+        mediaVisualizer.setPlaying(state.isPlaying)
+    }
+
     private fun switchMediaSource(toRadio: Boolean) {
-        showingRadioSource = toRadio
-        updateMediaSourceButtons(toRadio)
-        if (!toRadio) {
-            updateRadioLogoUi(false, null)
+        if (toRadio) {
+            MediaMonitorService.clearBluetoothPreference()
+            showingRadioSource = true
+            updateMediaSourceButtons(true)
+            mediaVisualizer.setPlaying(true)
+        } else {
+            MediaMonitorService.selectBluetoothSource(this)
+            renderHomeMediaCard(MediaMonitorService.currentBtState)
         }
-        mediaVisualizer.setPlaying(true)
 
         // 1. Silent background switch if the target source already has an active MediaSession
         if (MediaMonitorService.switchSourceInBackground(this, toRadio)) {
@@ -7390,15 +7467,7 @@ ${kotlinThemePresets}
 
         MediaMonitorService.setStateListener { state ->
             runOnUiThread {
-                showingRadioSource = state.isRadio
-                updateMediaSourceButtons(state.isRadio)
-                updateRadioLogoUi(state.isRadio, state.embeddedArtwork)
-                txtTrackTitle.text = state.title
-                txtTrackArtist.text = state.artist
-                btnMediaPlayPause.setImageResource(
-                    if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
-                )
-                mediaVisualizer.setPlaying(state.isPlaying)
+                renderHomeMediaCard(state)
                 renderBtMusicOverlayState(MediaMonitorService.currentBtState)
                 refreshBluetoothStatus()
             }
@@ -7500,6 +7569,7 @@ ${kotlinThemePresets}
     }
 
     private fun openBtMusicOverlay() {
+        val wasRadioActive = showingRadioSource || MediaMonitorService.currentState.isRadio
         cancelPendingReturnHome(clearWindow = true)
         appDrawerOverlay.visibility = View.GONE
         launcherSettingsOverlay.visibility = View.GONE
@@ -7508,16 +7578,16 @@ ${kotlinThemePresets}
         btMusicOverlay.visibility = View.VISIBLE
         mediaVisualizer.onHostPause()
         btMusicVisualizer.onHostResume()
+
+        // Immediately switch the Now Playing card to Bluetooth Music and pause Radio in-place
+        MediaMonitorService.selectBluetoothSource(this)
+        renderHomeMediaCard(MediaMonitorService.currentBtState)
         renderBtMusicOverlayState(MediaMonitorService.currentBtState)
         refreshBluetoothStatus(forceProxyRefresh = true)
         bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
         bgSwitchHandler.post(btMusicProgressRunnable)
 
-        // If currently on Radio, silence NavRadio+ in-place without launching another Activity on top
-        if (showingRadioSource || MediaMonitorService.currentState.isRadio) {
-            showingRadioSource = false
-            updateMediaSourceButtons(false)
-            updateRadioLogoUi(false, null)
+        if (wasRadioActive) {
             pauseRadioAndActivateBtInPlace()
         }
     }
