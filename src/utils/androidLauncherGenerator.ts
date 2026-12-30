@@ -1826,6 +1826,13 @@ class MediaMonitorService : NotificationListenerService() {
                         } catch (_: Exception) {
                         }
                     }
+                    // Also send stop() so NavRadio+ releases the hardware MCU FM tuner even if its PAUSE setting is off
+                    if (st != PlaybackState.STATE_STOPPED) {
+                        try {
+                            ctrl.transportControls.stop()
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
             }
         }
@@ -1837,7 +1844,7 @@ class MediaMonitorService : NotificationListenerService() {
 
         fun selectBluetoothSource(context: Context) {
             preferBluetoothSource = true
-            radioSuppressedUntilMs = SystemClock.elapsedRealtime() + 2500L
+            radioSuppressedUntilMs = SystemClock.elapsedRealtime() + 3500L
             instance?.refreshActiveSessions()
             pauseRadioSessionsOnly()
             val btCtrl = findPreferredBtController(allControllers)
@@ -4034,6 +4041,7 @@ ${kotlinThemePresets}
         val txtElevationUnit: TextView
     )
     private var pendingReturnHomeRunnable: Runnable? = null
+    private var pendingBtWakeRunnable: Runnable? = null
     private val drawerApps = mutableListOf<ResolveInfo>()
     private var phoneActiveTab = "dialer"
     private var dialedNumber = ""
@@ -4538,6 +4546,8 @@ ${kotlinThemePresets}
         pendingReturnHomeRunnable?.let { bgSwitchHandler.removeCallbacks(it) }
         pendingReturnHomeRunnable = null
         if (clearWindow) {
+            pendingBtWakeRunnable?.let { bgSwitchHandler.removeCallbacks(it) }
+            pendingBtWakeRunnable = null
             bgSwitchReturnExpectedUntilMs = 0L
         }
     }
@@ -6330,20 +6340,28 @@ ${kotlinThemePresets}
             launchComponent(
                 btMusic.activityInfo.packageName,
                 btMusic.activityInfo.name,
-                keepInBackground = keepInBackground
+                keepInBackground = keepInBackground,
+                returnDelayMs = 1350L
             )
             if (keepInBackground) {
                 bgSwitchHandler.postDelayed({
-                    MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY)
-                }, 420L)
+                    if (!MediaMonitorService.currentBtState.isPlaying) {
+                        MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY)
+                    }
+                }, 750L)
             }
             return
         }
-        // Fallback: start A2DP playback directly in the background via media key
-        MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY)
+        // Fallback: start A2DP playback directly in the background via BT media key
+        MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY)
     }
 
-    private fun launchComponent(pkg: String, cls: String, keepInBackground: Boolean = false) {
+    private fun launchComponent(
+        pkg: String,
+        cls: String,
+        keepInBackground: Boolean = false,
+        returnDelayMs: Long = 650L
+    ) {
         if (!keepInBackground) {
             cancelPendingReturnHome(clearWindow = true)
         }
@@ -6357,14 +6375,18 @@ ${kotlinThemePresets}
             if (keepInBackground) {
                 @Suppress("DEPRECATION")
                 overridePendingTransition(0, 0)
-                scheduleReturnHomeAfterBackgroundSwitch(650L)
+                scheduleReturnHomeAfterBackgroundSwitch(returnDelayMs)
             }
         } catch (_: Exception) {
-            launchPackage(pkg, keepInBackground = keepInBackground)
+            launchPackage(pkg, keepInBackground = keepInBackground, returnDelayMs = returnDelayMs)
         }
     }
 
-    private fun launchPackage(target: String, keepInBackground: Boolean = false) {
+    private fun launchPackage(
+        target: String,
+        keepInBackground: Boolean = false,
+        returnDelayMs: Long = 650L
+    ) {
         if (!keepInBackground) {
             cancelPendingReturnHome(clearWindow = true)
         }
@@ -6386,7 +6408,7 @@ ${kotlinThemePresets}
         }
         if (target.contains('/')) {
             val parts = target.split('/', limit = 2)
-            launchComponent(parts[0], parts[1], keepInBackground = keepInBackground)
+            launchComponent(parts[0], parts[1], keepInBackground = keepInBackground, returnDelayMs = returnDelayMs)
             return
         }
         val intent = packageManager.getLaunchIntentForPackage(target) ?: return
@@ -6396,7 +6418,7 @@ ${kotlinThemePresets}
             if (keepInBackground) {
                 @Suppress("DEPRECATION")
                 overridePendingTransition(0, 0)
-                scheduleReturnHomeAfterBackgroundSwitch(650L)
+                scheduleReturnHomeAfterBackgroundSwitch(returnDelayMs)
             }
         } catch (_: Exception) {
         }
@@ -7407,26 +7429,20 @@ ${kotlinThemePresets}
 
     private fun switchMediaSource(toRadio: Boolean) {
         if (toRadio) {
+            cancelPendingReturnHome(clearWindow = true)
             MediaMonitorService.clearBluetoothPreference()
             showingRadioSource = true
             updateMediaSourceButtons(true)
             mediaVisualizer.setPlaying(true)
-        } else {
-            MediaMonitorService.selectBluetoothSource(this)
-            renderHomeMediaCard(MediaMonitorService.currentBtState)
-        }
-
-        // 1. Silent background switch if the target source already has an active MediaSession
-        if (MediaMonitorService.switchSourceInBackground(this, toRadio)) {
-            return
-        }
-
-        // 2. Cold-start wake-up: start the source to switch the UIS8581A/HCN MCU audio channel
-        //    and immediately return the launcher to the foreground while audio stays in background
-        if (toRadio) {
+            if (MediaMonitorService.switchSourceInBackground(this, true)) {
+                return
+            }
             launchPackage("${cfg.radioPackage}", keepInBackground = true)
         } else {
-            launchBtMusicPlayer(keepInBackground = true)
+            val wasRadioActive = showingRadioSource || MediaMonitorService.currentState.isRadio
+            MediaMonitorService.selectBluetoothSource(this)
+            renderHomeMediaCard(MediaMonitorService.currentBtState)
+            handoffToBluetoothAudio(wasRadioActive = wasRadioActive, allowMcuWake = true)
         }
     }
 
@@ -7515,57 +7531,80 @@ ${kotlinThemePresets}
         renderBtMusicOverlayState(MediaMonitorService.currentBtState)
     }
 
-    private fun pauseRadioAndActivateBtInPlace() {
-        // 1. Pause NavRadio+ directly via its MediaSession so it releases FM playback
-        MediaMonitorService.pauseRadioSessions(this)
+    private fun handoffToBluetoothAudio(wasRadioActive: Boolean, allowMcuWake: Boolean) {
+        pendingBtWakeRunnable?.let { bgSwitchHandler.removeCallbacks(it) }
+        pendingBtWakeRunnable = null
 
-        // 2. Briefly claim and release STREAM_MUSIC audio focus so NavRadio+ mutes the FM channel
-        //    without launching an external stock BT activity on top of our launcher
-        try {
-            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val dummyListener = AudioManager.OnAudioFocusChangeListener { }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
+        // 1. Stop NavRadio+ via its MediaSession so it releases the hardware FM tuner
+        MediaMonitorService.selectBluetoothSource(this)
+
+        // 2. Briefly claim and abandon STREAM_MUSIC audio focus (and unmute STREAM_MUSIC silently)
+        //    so NavRadio+ drops FM focus BEFORE Bluetooth claims the HCN MCU audio channel
+        if (wasRadioActive) {
+            try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                try {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                } catch (_: Throwable) {
+                }
+                val dummyListener = AudioManager.OnAudioFocusChangeListener { }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        .setOnAudioFocusChangeListener(dummyListener)
+                        .build()
+                    am.requestAudioFocus(req)
+                    bgSwitchHandler.postDelayed({
+                        try {
+                            am.abandonAudioFocusRequest(req)
+                        } catch (_: Throwable) {
+                        }
+                    }, 180L)
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.requestAudioFocus(
+                        dummyListener,
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN
                     )
-                    .setOnAudioFocusChangeListener(dummyListener)
-                    .build()
-                am.requestAudioFocus(req)
-                bgSwitchHandler.postDelayed({
-                    try {
-                        am.abandonAudioFocusRequest(req)
-                    } catch (_: Throwable) {
-                    }
-                }, 220L)
-            } else {
-                @Suppress("DEPRECATION")
-                am.requestAudioFocus(
-                    dummyListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
-                )
-                bgSwitchHandler.postDelayed({
-                    try {
-                        @Suppress("DEPRECATION")
-                        am.abandonAudioFocus(dummyListener)
-                    } catch (_: Throwable) {
-                    }
-                }, 220L)
+                    bgSwitchHandler.postDelayed({
+                        try {
+                            @Suppress("DEPRECATION")
+                            am.abandonAudioFocus(dummyListener)
+                        } catch (_: Throwable) {
+                        }
+                    }, 180L)
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
 
-        // 3. Resume existing Bluetooth MediaSession silently if available; never leave btMusicOverlay
-        bgSwitchHandler.postDelayed({
-            if (::btMusicOverlay.isInitialized && btMusicOverlay.visibility == View.VISIBLE) {
-                MediaMonitorService.switchSourceInBackground(this, toRadio = false)
-                renderBtMusicOverlayState(MediaMonitorService.currentBtState)
+        // 3. After NavRadio+ releases FM focus, switch HCN MCU to Bluetooth A2DP:
+        //    - Coming from Radio on HCN/UIS8581A: briefly wake stock BT Music with 1350ms settle time
+        //      so the hardware MCU audio multiplexer flips from FM -> BT A2DP and unmutes speakers,
+        //      then return cleanly to our launcher (keeping btMusicOverlay open if it was opened).
+        //    - Already on Bluetooth: resume active MediaSession silently with zero screen flash.
+        val delayMs = if (wasRadioActive) 240L else 0L
+        val wakeTask = Runnable {
+            pendingBtWakeRunnable = null
+            if (wasRadioActive && allowMcuWake) {
+                launchBtMusicPlayer(keepInBackground = true)
+            } else if (!MediaMonitorService.switchSourceInBackground(this, toRadio = false) && allowMcuWake) {
+                launchBtMusicPlayer(keepInBackground = true)
             }
-        }, 260L)
+            renderBtMusicOverlayState(MediaMonitorService.currentBtState)
+        }
+        pendingBtWakeRunnable = wakeTask
+        if (delayMs > 0L) {
+            bgSwitchHandler.postDelayed(wakeTask, delayMs)
+        } else {
+            wakeTask.run()
+        }
     }
 
     private fun openBtMusicOverlay() {
@@ -7579,7 +7618,7 @@ ${kotlinThemePresets}
         mediaVisualizer.onHostPause()
         btMusicVisualizer.onHostResume()
 
-        // Immediately switch the Now Playing card to Bluetooth Music and pause Radio in-place
+        // Immediately switch the Now Playing card to Bluetooth Music in the background
         MediaMonitorService.selectBluetoothSource(this)
         renderHomeMediaCard(MediaMonitorService.currentBtState)
         renderBtMusicOverlayState(MediaMonitorService.currentBtState)
@@ -7588,7 +7627,7 @@ ${kotlinThemePresets}
         bgSwitchHandler.post(btMusicProgressRunnable)
 
         if (wasRadioActive) {
-            pauseRadioAndActivateBtInPlace()
+            handoffToBluetoothAudio(wasRadioActive = true, allowMcuWake = true)
         }
     }
 
