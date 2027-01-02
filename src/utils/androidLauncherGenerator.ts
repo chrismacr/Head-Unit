@@ -1721,6 +1721,7 @@ object AlbumArtFetcher {
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -1733,7 +1734,10 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
@@ -1778,6 +1782,85 @@ class MediaMonitorService : NotificationListenerService() {
         private var preferBluetoothSource: Boolean = false
         @Volatile
         private var radioSuppressedUntilMs: Long = 0L
+        @Volatile
+        private var isConnected: Boolean = false
+        @Volatile
+        private var lastRebindAttemptMs: Long = 0L
+        @Volatile
+        private var lastComponentToggleMs: Long = 0L
+        private val rebindHandler = Handler(Looper.getMainLooper())
+
+        fun isNotificationAccessGranted(context: Context): Boolean {
+            return try {
+                val flat = Settings.Secure.getString(
+                    context.contentResolver,
+                    "enabled_notification_listeners"
+                ) ?: return false
+                val component = ComponentName(context, MediaMonitorService::class.java)
+                flat.contains(component.flattenToString()) ||
+                    flat.contains(component.flattenToShortString()) ||
+                    flat.contains(context.packageName)
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        /**
+         * Self-heals Android 10 head-unit NotificationListenerService disconnects after APK
+         * updates or ACC sleep without requiring the user to manually toggle Notification Access.
+         */
+        fun ensureConnectedAndSynced(context: Context) {
+            val appCtx = context.applicationContext
+            if (!isNotificationAccessGranted(appCtx)) return
+
+            val running = instance
+            if (isConnected && running != null) {
+                running.rebindSessionsIfNeeded()
+                return
+            }
+
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastRebindAttemptMs < 3000L) return
+            lastRebindAttemptMs = now
+
+            val component = ComponentName(appCtx, MediaMonitorService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    requestRebind(component)
+                } catch (_: Throwable) {
+                }
+            }
+
+            // Fallback for stubborn OEM ROMs (UIS8581A/HCN) that ignore requestRebind after sleep/update:
+            // briefly toggle component state so NotificationManagerService re-discovers & binds the service.
+            rebindHandler.postDelayed({
+                if (isConnected && instance != null) {
+                    instance?.rebindSessionsIfNeeded()
+                    return@postDelayed
+                }
+                if (!isNotificationAccessGranted(appCtx)) return@postDelayed
+                val checkNow = SystemClock.elapsedRealtime()
+                if (checkNow - lastComponentToggleMs < 15_000L) return@postDelayed
+                lastComponentToggleMs = checkNow
+                try {
+                    val pm = appCtx.packageManager
+                    pm.setComponentEnabledSetting(
+                        component,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    pm.setComponentEnabledSetting(
+                        component,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        requestRebind(component)
+                    }
+                } catch (_: Throwable) {
+                }
+            }, 1800L)
+        }
 
         fun isRadioPackage(pkg: String): Boolean {
             return pkg == CONFIGURED_RADIO_PKG ||
@@ -1910,7 +1993,12 @@ class MediaMonitorService : NotificationListenerService() {
             return false
         }
 
-        fun sendMediaAction(context: Context, keyCode: Int) {
+        fun hasActiveBtSession(): Boolean {
+            instance?.refreshActiveSessions()
+            return findPreferredBtController(allControllers) != null
+        }
+
+        fun sendMediaAction(context: Context, keyCode: Int): Boolean {
             val controller = activeController
             if (controller != null) {
                 when (keyCode) {
@@ -1923,19 +2011,21 @@ class MediaMonitorService : NotificationListenerService() {
                     KeyEvent.KEYCODE_MEDIA_NEXT -> controller.transportControls.skipToNext()
                     KeyEvent.KEYCODE_MEDIA_PREVIOUS -> controller.transportControls.skipToPrevious()
                 }
-                return
+                return true
             }
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            return false
         }
 
         /**
          * Sends transport actions strictly to Bluetooth / non-radio music, never to NavRadio+.
+         * Returns true if an active BT MediaController handled the action, false if none existed yet.
          */
-        fun sendBtMediaAction(context: Context, keyCode: Int) {
+        fun sendBtMediaAction(context: Context, keyCode: Int): Boolean {
             preferBluetoothSource = true
-            radioSuppressedUntilMs = SystemClock.elapsedRealtime() + 2500L
+            radioSuppressedUntilMs = SystemClock.elapsedRealtime() + 3500L
             instance?.refreshActiveSessions()
             pauseRadioSessionsOnly()
             val btController = findPreferredBtController(allControllers)
@@ -1952,11 +2042,12 @@ class MediaMonitorService : NotificationListenerService() {
                     KeyEvent.KEYCODE_MEDIA_PREVIOUS -> btController.transportControls.skipToPrevious()
                 }
                 instance?.publishFromController(btController)
-                return
+                return true
             }
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            return false
         }
 
         fun seekTo(positionMs: Long) {
@@ -2000,6 +2091,7 @@ class MediaMonitorService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
+        isConnected = true
         sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         try {
             activeNotifications?.forEach { sbn ->
@@ -2017,6 +2109,17 @@ class MediaMonitorService : NotificationListenerService() {
             attachAllControllers(controllers)
             sessionManager?.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
         } catch (_: SecurityException) {
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isConnected = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                requestRebind(ComponentName(this, MediaMonitorService::class.java))
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -2175,10 +2278,40 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isConnected = false
         if (instance === this) instance = null
         allControllers = emptyList()
         clearTrackedCallbacks()
-        sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+        try {
+            sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun rebindSessionsIfNeeded() {
+        val mgr = sessionManager
+            ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)?.also {
+                sessionManager = it
+            }
+            ?: return
+        val component = ComponentName(this, MediaMonitorService::class.java)
+        try {
+            val controllers = mgr.getActiveSessions(component) ?: emptyList()
+            val currentPkgs = trackedCallbacks.keys.mapNotNull { it.packageName }.toSet()
+            val nextPkgs = controllers.mapNotNull { it.packageName }.toSet()
+            if (controllers.size != trackedCallbacks.size || currentPkgs != nextPkgs) {
+                attachAllControllers(controllers)
+            } else {
+                allControllers = controllers
+            }
+            try {
+                mgr.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+                mgr.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
+            } catch (_: Throwable) {
+            }
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
+        }
     }
 
     private fun refreshActiveSessions() {
@@ -4062,6 +4195,9 @@ ${kotlinThemePresets}
     private val clockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             updateClockAndDate()
+            if (intent?.action == Intent.ACTION_SCREEN_ON || intent?.action == Intent.ACTION_USER_PRESENT) {
+                MediaMonitorService.ensureConnectedAndSynced(this@MainActivity)
+            }
         }
     }
 
@@ -4465,9 +4601,15 @@ ${kotlinThemePresets}
     override fun onStart() {
         super.onStart()
         appWidgetHost.startListening()
-        registerReceiver(clockReceiver, IntentFilter(Intent.ACTION_TIME_TICK))
+        val timeAndWakeFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        registerReceiver(clockReceiver, timeAndWakeFilter)
         updateClockAndDate()
         refreshBluetoothStatus()
+        MediaMonitorService.ensureConnectedAndSynced(this)
     }
 
     override fun onStop() {
@@ -4479,6 +4621,7 @@ ${kotlinThemePresets}
     override fun onResume() {
         super.onResume()
         cancelPendingReturnHome()
+        MediaMonitorService.ensureConnectedAndSynced(this)
         mapView.onResume()
         if (showMapCard) {
             mapView.post { refreshInCardMapTiles() }
@@ -7448,13 +7591,31 @@ ${kotlinThemePresets}
 
     private fun setupMediaControls() {
         findViewById<ImageButton>(R.id.btnMediaPrev).setOnClickListener {
-            MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            if (!showingRadioSource) {
+                if (!MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+                    handoffToBluetoothAudio(wasRadioActive = false, allowMcuWake = true)
+                }
+            } else {
+                MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            }
         }
         btnMediaPlayPause.setOnClickListener {
-            MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            if (!showingRadioSource) {
+                if (!MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                    handoffToBluetoothAudio(wasRadioActive = false, allowMcuWake = true)
+                }
+            } else {
+                MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
         }
         findViewById<ImageButton>(R.id.btnMediaNext).setOnClickListener {
-            MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_NEXT)
+            if (!showingRadioSource) {
+                if (!MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_NEXT)) {
+                    handoffToBluetoothAudio(wasRadioActive = false, allowMcuWake = true)
+                }
+            } else {
+                MediaMonitorService.sendMediaAction(this, KeyEvent.KEYCODE_MEDIA_NEXT)
+            }
         }
 
         // Top 2 source buttons: Left = BT Music, Right = Radio
@@ -7495,13 +7656,19 @@ ${kotlinThemePresets}
             closeBtMusicOverlay()
         }
         findViewById<ImageButton>(R.id.btnBtMusicPrev).setOnClickListener {
-            MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            if (!MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+                handoffToBluetoothAudio(wasRadioActive = false, allowMcuWake = true)
+            }
         }
         btnBtMusicPlayPause.setOnClickListener {
-            MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            if (!MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                handoffToBluetoothAudio(wasRadioActive = false, allowMcuWake = true)
+            }
         }
         findViewById<ImageButton>(R.id.btnBtMusicNext).setOnClickListener {
-            MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_NEXT)
+            if (!MediaMonitorService.sendBtMediaAction(this, KeyEvent.KEYCODE_MEDIA_NEXT)) {
+                handoffToBluetoothAudio(wasRadioActive = false, allowMcuWake = true)
+            }
         }
         seekBtMusicProgress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -7608,7 +7775,9 @@ ${kotlinThemePresets}
     }
 
     private fun openBtMusicOverlay() {
+        MediaMonitorService.ensureConnectedAndSynced(this)
         val wasRadioActive = showingRadioSource || MediaMonitorService.currentState.isRadio
+        val hasBtSession = MediaMonitorService.hasActiveBtSession()
         cancelPendingReturnHome(clearWindow = true)
         appDrawerOverlay.visibility = View.GONE
         launcherSettingsOverlay.visibility = View.GONE
@@ -7626,8 +7795,10 @@ ${kotlinThemePresets}
         bgSwitchHandler.removeCallbacks(btMusicProgressRunnable)
         bgSwitchHandler.post(btMusicProgressRunnable)
 
-        if (wasRadioActive) {
-            handoffToBluetoothAudio(wasRadioActive = true, allowMcuWake = true)
+        // Wake the stock HCN BT Music player in the background whenever switching from Radio
+        // OR when no live Bluetooth MediaSession exists yet (e.g. cold boot with card already on BT)
+        if (wasRadioActive || !hasBtSession) {
+            handoffToBluetoothAudio(wasRadioActive = wasRadioActive, allowMcuWake = true)
         }
     }
 
@@ -11441,8 +11612,8 @@ ${[0, 1, 2, 3, 4, 5, 6]
                 android:id="@+id/btMusicVisualCard"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="42dp"
-                android:layout_weight="44"
+                android:layout_marginEnd="34dp"
+                android:layout_weight="42"
                 android:background="@drawable/bg_music_card"
                 android:padding="24dp">
 
@@ -11454,11 +11625,11 @@ ${[0, 1, 2, 3, 4, 5, 6]
                     android:layout_marginBottom="4dp" />
             </FrameLayout>
 
-            <!-- Right Metadata Column: Wrapping Song Title, Album & Artist -->
+            <!-- Right Metadata Column: Large Wrapping Song Title, Album & Artist -->
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="56"
+                android:layout_weight="58"
                 android:gravity="center_vertical"
                 android:orientation="vertical">
 
@@ -11467,23 +11638,23 @@ ${[0, 1, 2, 3, 4, 5, 6]
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:lineSpacingExtra="4dp"
+                    android:lineSpacingExtra="3dp"
                     android:maxLines="3"
                     android:text="No Media Playing"
                     android:textColor="#FFFFFF"
-                    android:textSize="38sp"
+                    android:textSize="48sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/txtBtMusicAlbum"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="14dp"
                     android:ellipsize="end"
                     android:maxLines="2"
                     android:text=""
-                    android:textColor="#D9FFFFFF"
-                    android:textSize="24sp"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="30sp"
                     android:visibility="gone" />
 
                 <TextView
@@ -11494,8 +11665,8 @@ ${[0, 1, 2, 3, 4, 5, 6]
                     android:ellipsize="end"
                     android:maxLines="2"
                     android:text="Bluetooth Audio Ready"
-                    android:textColor="#A6FFFFFF"
-                    android:textSize="24sp" />
+                    android:textColor="#BFFFFFFF"
+                    android:textSize="30sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -11530,8 +11701,9 @@ ${[0, 1, 2, 3, 4, 5, 6]
                     android:layout_weight="1"
                     android:fontFamily="monospace"
                     android:text="--:--"
-                    android:textColor="#CCFFFFFF"
-                    android:textSize="18sp" />
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/txtBtMusicDuration"
@@ -11539,8 +11711,9 @@ ${[0, 1, 2, 3, 4, 5, 6]
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
                     android:text="--:--"
-                    android:textColor="#CCFFFFFF"
-                    android:textSize="18sp" />
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 

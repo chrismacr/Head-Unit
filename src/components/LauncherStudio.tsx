@@ -2538,13 +2538,13 @@ export default function LauncherStudio({
                 </div>
 
                 <div className="col-span-7 flex flex-col justify-center min-w-0 pr-1 sm:pr-3">
-                  <div className="text-2xl sm:text-4xl font-bold text-white leading-tight break-words">
+                  <div className="text-3xl sm:text-5xl font-bold text-white leading-tight break-words">
                     {currentTrack.title}
                   </div>
-                  <div className="text-base sm:text-2xl font-medium text-white/80 mt-2.5 leading-snug break-words">
+                  <div className="text-lg sm:text-3xl font-medium text-white/85 mt-3 leading-snug break-words">
                     {currentTrack.album}
                   </div>
-                  <div className="text-base sm:text-xl font-normal text-white/65 mt-1 leading-snug break-words">
+                  <div className="text-lg sm:text-2xl font-normal text-white/75 mt-1.5 leading-snug break-words">
                     {currentTrack.artist}
                   </div>
                 </div>
@@ -2574,7 +2574,7 @@ export default function LauncherStudio({
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   />
                 </div>
-                <div className="flex items-center justify-between text-xs sm:text-sm font-mono tabular-nums text-white/80">
+                <div className="flex items-center justify-between text-sm sm:text-lg font-mono font-semibold tabular-nums text-white/90">
                   <span>{formatSimTrackClock(simTrackElapsedSec)}</span>
                   <span>{formatSimTrackClock(currentTrack.durationSec)}</span>
                 </div>
